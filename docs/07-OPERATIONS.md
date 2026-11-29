@@ -283,7 +283,7 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
 - **Séances (avant le déploiement)** : `guest_checkins` est écrite à chaque
   scan → passer sur Neon AVANT le push :
   `ALTER TABLE guest_checkins ADD COLUMN IF NOT EXISTS session_id INTEGER, ADD COLUMN IF NOT EXISTS reentry BOOLEAN NOT NULL DEFAULT false;`
-  (`event_sessions` est créée au démarrage). Service worker v1.2.4 : chaque
+  (`event_sessions` est créée au démarrage). Service worker v1.2.4 (v1.2.5 depuis le lot 2 sessions) : chaque
   téléphone agent doit ouvrir le scanner AVEC du réseau après le déploiement
   (nouvelle version mise en cache), puis « Actualiser la liste ».
 - **Événement sur plusieurs jours** : fiche → bloc « Séances » → « + Ajouter

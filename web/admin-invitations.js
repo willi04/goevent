@@ -625,7 +625,7 @@
   function _mediaBlob(id, img) {
     S.mediaBlobs = S.mediaBlobs || {};
     if (S.mediaBlobs[id]) { img.src = S.mediaBlobs[id]; return; }
-    fetch(BT_API + "/admin/invitations/events/" + S.eventId + "/design/media/" + id, { headers: { Authorization: "Bearer " + btAuth.getToken() } })
+    btFetchRaw("/admin/invitations/events/" + S.eventId + "/design/media/" + id)
       .then(function (r) { return r.ok ? r.blob() : Promise.reject(); })
       .then(function (b) { S.mediaBlobs[id] = URL.createObjectURL(b); img.src = S.mediaBlobs[id]; })
       .catch(function () {});
@@ -783,7 +783,7 @@
         text: "🎨 Couleurs d'une affiche…", onclick: function () { fin.value = ""; fin.click(); } }), fin];
       if (S.ev.cover) acts.push(el("button", { type: "button", class: "text-xs px-2 py-1 rounded border border-gray-300 text-gray-600 hover:bg-gray-50",
         text: "🎨 Couleurs de l'affiche de la page d'inscription", onclick: function () {
-          fetch(BT_API + "/admin/invitations/events/" + S.eventId + "/cover.jpg", { headers: { Authorization: "Bearer " + btAuth.getToken() } })
+          btFetchRaw("/admin/invitations/events/" + S.eventId + "/cover.jpg")
             .then(function (r) { return r.ok ? r.blob() : Promise.reject(new Error("Affiche indisponible")); })
             .then(function (b) { _upload("/design/palette", new File([b], "affiche.jpg", { type: "image/jpeg" }), applyPalette); })
             .catch(function (e) { toast(e.message || "Erreur", "error"); });
@@ -890,7 +890,7 @@
         onclick: function () { fin.value = ""; fin.click(); } }), fin];
     }
     function adminImg(which, img) {
-      fetch(BT_API + "/admin/invitations/events/" + S.eventId + "/design/photo?which=" + which, { headers: { Authorization: "Bearer " + btAuth.getToken() } })
+      btFetchRaw("/admin/invitations/events/" + S.eventId + "/design/photo?which=" + which)
         .then(function (r) { return r.ok ? r.blob() : Promise.reject(); })
         .then(function (b) { img.src = URL.createObjectURL(b); }).catch(function () {});
     }
@@ -1054,8 +1054,8 @@
 
   function _upload(suffix, file, onok) {
     var fd = new FormData(); fd.append("file", file);
-    fetch(BT_API + "/admin/invitations/events/" + S.eventId + suffix, {
-      method: "POST", headers: { Authorization: "Bearer " + btAuth.getToken() }, body: fd
+    btFetchRaw("/admin/invitations/events/" + S.eventId + suffix, {
+      method: "POST", body: fd
     }).then(function (r) { return r.ok ? r.json() : r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.detail || "Erreur"); }); })
       .then(onok).catch(function (e) { toast(e.message || "Envoi impossible", "error"); });
   }
@@ -1357,8 +1357,8 @@
       // .xlsx / .docx : lus par le serveur (contenu renvoyé, rien n'est stocké), puis vérification habituelle
       var fd = new FormData();
       fd.append("file", f);
-      fetch(BT_API + "/admin/invitations/events/" + S.eventId + "/guests/read-file", {
-        method: "POST", body: fd, headers: { Authorization: "Bearer " + btAuth.getToken() },
+      btFetchRaw("/admin/invitations/events/" + S.eventId + "/guests/read-file", {
+        method: "POST", body: fd,
       }).then(function (res) {
         return res.json().catch(function () { return {}; }).then(function (d) {
           if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Lecture du fichier impossible.");
@@ -1536,9 +1536,7 @@
   function downloadPaper(scope, btn) {
     if (!S.ev.quota) { toast("Activez un pack avant d'imprimer les pass.", "error"); return; }
     if (btn) btn.disabled = true;
-    fetch(BT_API + "/admin/invitations/events/" + S.eventId + "/paper.pdf?scope=" + scope, {
-      headers: { Authorization: "Bearer " + btAuth.getToken() },
-    }).then(function (res) {
+    btFetchRaw("/admin/invitations/events/" + S.eventId + "/paper.pdf?scope=" + scope).then(function (res) {
       if (!res.ok) return res.json().catch(function () { return {}; }).then(function (d) {
         throw new Error(typeof d.detail === "string" ? d.detail : "PDF indisponible.");
       });
@@ -1729,7 +1727,7 @@
   }
   // Bilan : téléchargé avec le jeton (pas de lien direct : la route exige l'authentification)
   function downloadReport(ev) {
-    fetch(BT_API + "/admin/invitations/events/" + ev.id + "/report.csv", { headers: { Authorization: "Bearer " + btAuth.getToken() } })
+    btFetchRaw("/admin/invitations/events/" + ev.id + "/report.csv")
       .then(function (r) {
         if (!r.ok) return r.json().catch(function () { return {}; }).then(function (d) { throw new Error(d.detail || "Bilan indisponible"); });
         // Nom construit ici : Content-Disposition n'est pas lisible en cross-origin (API sur un autre domaine)
@@ -1840,7 +1838,7 @@
     var img = el("img", { alt: "Affiche", style: "width:120px;height:150px;object-fit:cover;object-position:top;border-radius:12px;background:#f3f4f6" });
     var input = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "hidden" });
     if (cv) {
-      fetch(BT_API + "/admin/invitations/events/" + ev.id + "/cover.jpg", { headers: { Authorization: "Bearer " + btAuth.getToken() } })
+      btFetchRaw("/admin/invitations/events/" + ev.id + "/cover.jpg")
         .then(function (r) { return r.ok ? r.blob() : null; })
         .then(function (b) { if (b) img.src = URL.createObjectURL(b); }).catch(function () {});
     }
@@ -2241,7 +2239,7 @@
     closeFn = modal("Devis " + q.number, body, function () { return []; });
   }
   function downloadQuotePdf(q) {
-    fetch(BT_API + "/admin/invitations/quotes/" + q.id + "/pdf", { headers: { Authorization: "Bearer " + btAuth.getToken() } })
+    btFetchRaw("/admin/invitations/quotes/" + q.id + "/pdf")
       .then(function (res) { if (!res.ok) return res.json().then(function (d) { throw new Error(d.detail || "Erreur " + res.status); }); return res.blob(); })
       .then(function (b) {
         var url = URL.createObjectURL(b), a = el("a", { href: url, download: q.number + ".pdf" });
@@ -2329,7 +2327,7 @@
       head.push(ow);
     }
     head.push(el("button", { class: "action-btn text-xs", style: "background:#f3f4f6;color:#374151", text: "Exporter (CSV)", onclick: function () {
-      fetch(BT_API + "/admin/sales/commissions/statement.csv?period=" + SALES.period + (SALES.owner ? "&owner_id=" + SALES.owner : ""), { headers: { Authorization: "Bearer " + btAuth.getToken() } })
+      btFetchRaw("/admin/sales/commissions/statement.csv?period=" + SALES.period + (SALES.owner ? "&owner_id=" + SALES.owner : ""))
         .then(function (r) { if (!r.ok) throw new Error("Export impossible"); return r.blob(); })
         .then(function (b) { var url = URL.createObjectURL(b), a = el("a", { href: url, download: "commissions-" + SALES.period + ".csv" }); document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 2000); })
         .catch(function (e) { toast(e.message, "error"); });

@@ -422,6 +422,20 @@ document.addEventListener("DOMContentLoaded", () => {
 </script>
 ```
 
+### Jetons et stockage navigateur
+
+- **Jamais** de jeton ni de profil dans `localStorage` / `sessionStorage` :
+  tout passe par `btAuth` (`web/bt-api.js`). Lire le profil : `btAuth.getUser()`
+  (en mode cookie, `{ role }` seulement tant que `await btAuth.ready()` n'a pas
+  résolu) ; le mettre à jour : `btAuth.save(btAuth.getToken(), btAuth.getRefreshToken(), user)`.
+- Appel API : `btApi.*` (JSON). Téléchargement (PDF, CSV, image) ou envoi
+  `FormData` : `btFetchRaw(path, opts)` — jamais `fetch(BT_API + …)` avec un
+  en-tête `Authorization` fait main (pas de renouvellement sur 401).
+- Une page qui affiche le profil à l'ouverture fait `const user = await btAuth.ready()`.
+- Toute modification de `bt-api.js`, `auth-guard.js` ou `cms.js` change leur
+  `?v=` dans toutes les pages **et** dans `APP_SHELL` de `sw.js` (+ `APP_VERSION`) :
+  le service worker sert les scripts en stale-while-revalidate.
+
 ### Modification de la vue
 
 Pas de framework réactif — les mutations DOM se font manuellement.

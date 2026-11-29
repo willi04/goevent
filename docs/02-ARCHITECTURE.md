@@ -197,6 +197,18 @@ Transport du jeton de renouvellement :
   `Origin` doit être dans la liste CORS et l'en-tête `X-GoEvent-Auth` présent
   (anti-CSRF) sur toute route qui lit ou pose le cookie.
 
+Côté front (`web/bt-api.js`, `btAuth`) : en mode cookie, **rien n'est
+stocké dans le navigateur** — jeton d'accès et profil vivent en mémoire de la
+page ; à chaque chargement, `btAuth.ready()` renouvelle par le cookie (un seul
+aller-retour : `/auth/refresh` renvoie aussi le profil). Le cookie indicateur
+`ge_auth` (non HttpOnly, valeur = rôle seul, domaine `goevent.africa` en prod)
+dit qu'une session existe : garde de page et menus le lisent sans appel réseau.
+Renouvellement unique par onglet et verrou inter-onglets (`navigator.locks`).
+Un ancien jeton en `localStorage` d'un rôle de `BT_COOKIE_ROLES` est échangé
+contre le cookie au premier chargement puis effacé (aucune reconnexion).
+Lot 2 : back-office (`admin-login.html` se connecte en cookie ; admin et staff
+convertis). Fans, organisateurs, agents : ancien mode jusqu'au lot 3.
+
 Durées : admin/staff 12 h ; agent 7 jours ; fans et organisateurs 7 jours
 d'inactivité, 30 jours au plus (7 jours en mode corps). `POST /auth/logout`
 ferme la session. Changement de PIN : les autres sessions sont fermées ;

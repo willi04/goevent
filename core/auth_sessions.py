@@ -40,6 +40,11 @@ from models.user import User
 
 COOKIE_NAME = "__Secure-ge_rt"
 COOKIE_PATH = "/auth"
+# Indicateur lisible par le JS des pages (PAS HttpOnly) : « une session cookie existe, rôle X ».
+# Aucun secret ni donnée personnelle : il sert seulement à afficher le menu et à décider s'il
+# faut renouveler au chargement. Domaine goevent.africa en prod (lisible par goevent.africa et
+# www), hôte seul ailleurs (localhost en test).
+HINT_COOKIE = "ge_auth"
 AUTH_HEADER = "X-GoEvent-Auth"      # « cookie » : le client veut le cookie (+ force le préflight CORS)
 GRACE_SECONDS = 60
 BODY_MAX_ABSOLUTE = timedelta(days=7)
@@ -261,24 +266,35 @@ def check_access(db: Session, payload: dict, user: User) -> Optional[str]:
 
 
 # ── cookie & CSRF ───────────────────────────────────────────────────────
-def set_refresh_cookie(response, token: str, s: AuthSession) -> None:
+def _hint_domain(request: Optional[Request]) -> Optional[str]:
+    host = (request.url.hostname or "") if request is not None else ""
+    return "goevent.africa" if host == "goevent.africa" or host.endswith(".goevent.africa") else None
+
+
+def set_refresh_cookie(response, token: str, s: AuthSession, request: Optional[Request] = None) -> None:
     max_age = max(0, int((s.absolute_expires_at - datetime.utcnow()).total_seconds()))
     response.set_cookie(COOKIE_NAME, token, max_age=max_age, path=COOKIE_PATH,
                         secure=True, httponly=True, samesite="strict")
+    response.set_cookie(HINT_COOKIE, s.role, max_age=max_age, path="/", domain=_hint_domain(request),
+                        secure=True, httponly=False, samesite="lax")
 
 
-def clear_refresh_cookie(response) -> None:
+def clear_refresh_cookie(response, request: Optional[Request] = None) -> None:
     response.delete_cookie(COOKIE_NAME, path=COOKIE_PATH, secure=True, httponly=True, samesite="strict")
+    response.delete_cookie(HINT_COOKIE, path="/", domain=_hint_domain(request), secure=True,
+                           httponly=False, samesite="lax")
 
 
 def wants_cookie(request: Request) -> bool:
     return (request.headers.get(AUTH_HEADER) or "").lower() == "cookie"
 
 
-def require_trusted_origin(request: Request) -> None:
+def require_trusted_origin(request: Request, need_header: bool = True) -> None:
     """Routes qui lisent ou posent le cookie : Origin dans la liste CORS + en-tête maison
     (impossible à poser sans préflight CORS). SameSite=Strict couvre les sites tiers ;
-    ceci couvre aussi les autres sous-domaines de goevent.africa."""
+    ceci couvre aussi les autres sous-domaines de goevent.africa.
+    need_header=False : /auth/logout seulement (requête simple + keepalive pour partir même si
+    la page navigue aussitôt ; un logout forcé n'apporte rien à un attaquant)."""
     origin = request.headers.get("origin")
-    if not origin or origin not in settings.cors_origins or not request.headers.get(AUTH_HEADER):
+    if not origin or origin not in settings.cors_origins or (need_header and not request.headers.get(AUTH_HEADER)):
         raise HTTPException(403, "Origine non autorisée.")

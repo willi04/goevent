@@ -39,6 +39,19 @@ router = APIRouter()
 from core.permissions import ROLES_VALIDES
 
 
+def _user_out(user: User) -> dict:
+    """Profil renvoyé par login et refresh (affichage du menu, garde de page)."""
+    return {
+        "id": user.id,
+        "name": user.full_name,
+        "role": user.role,
+        "phone_number": user.phone_number,
+        "staff_function": user.staff_function,  # utilisé par admin.html
+        "org_name": user.org_name,
+        "must_change_pin": bool(user.must_change_pin),  # PIN provisoire (staff) : écran de changement
+    }
+
+
 def _issue(db: Session, user: User, request: Request, response: Response, user_out: dict) -> dict:
     """Ouvre une session et construit la réponse de connexion.
     En-tête X-GoEvent-Auth: cookie → jeton de renouvellement en cookie HttpOnly (absent du corps).
@@ -55,7 +68,7 @@ def _issue(db: Session, user: User, request: Request, response: Response, user_o
         "user": user_out,
     }
     if cookie:
-        sessions.set_refresh_cookie(response, token, s)
+        sessions.set_refresh_cookie(response, token, s, request)
     else:
         out["refresh_token"] = token
     return out
@@ -163,15 +176,7 @@ def login(request: Request, response: Response, data: UserLogin, db: Session = D
 
     log_security_event(db, "login_success", request, user.id, f"Rôle: {user.role}")
 
-    return _issue(db, user, request, response, {
-        "id": user.id,
-        "name": user.full_name,
-        "role": user.role,
-        "phone_number": user.phone_number,
-        "staff_function": user.staff_function,  # utilisé par admin.html
-        "org_name": user.org_name,
-        "must_change_pin": bool(user.must_change_pin),  # PIN provisoire (staff) : écran de changement
-    })
+    return _issue(db, user, request, response, _user_out(user))
 
 
 # ── REFRESH ─────────────────────────────────────────────────────
@@ -198,15 +203,18 @@ def refresh_access_token(request: Request, response: Response,
     except HTTPException as e:
         if e.status_code == 401 and (from_cookie or want_cookie):
             r = JSONResponse({"detail": e.detail}, status_code=401)
-            sessions.clear_refresh_cookie(r)
+            sessions.clear_refresh_cookie(r, request)
             return r
         raise
     if new_token:
-        sessions.set_refresh_cookie(response, new_token, s)
+        sessions.set_refresh_cookie(response, new_token, s, request)
+    # Profil joint : en mode cookie rien n'est stocké côté navigateur, la page se réhydrate
+    # (jeton d'accès en mémoire + profil) en un seul aller-retour.
     return {
         "access_token": create_access_token(user.id, user.role, s.id),
         "token_type": "bearer",
         "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        "user": _user_out(user),
     }
 
 
@@ -223,7 +231,7 @@ def _logout_sync(request: Request, response: Response, body_token: Optional[str]
     if body_token:
         s = sessions.session_for_token(db, body_token)
     elif cookie_token:
-        sessions.require_trusted_origin(request)
+        sessions.require_trusted_origin(request, need_header=False)
         s = sessions.session_for_token(db, cookie_token)
     elif credentials:
         try:
@@ -236,7 +244,7 @@ def _logout_sync(request: Request, response: Response, body_token: Optional[str]
             s = None
     if s and sessions.revoke_session(db, s, "logout"):
         log_security_event(db, "logout", request, s.user_id, "Session %s… fermée" % s.id[:6])
-    sessions.clear_refresh_cookie(response)
+    sessions.clear_refresh_cookie(response, request)
     return {"message": "Déconnecté"}
 
 

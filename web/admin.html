@@ -16,7 +16,7 @@
       href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1"
       rel="stylesheet"
     />
-    <script src="bt-api.js?v=20261102"></script>
+    <script src="bt-api.js?v=20261129"></script>
     <style>
       body {
         font-family: "Manrope", sans-serif;
@@ -213,7 +213,7 @@
         }
       }
     </style>
-    <script src="auth-guard.js"></script>
+    <script src="auth-guard.js?v=20261129"></script>
     <script>
         requireAuth(["admin", "staff"]); 
     </script>
@@ -1420,7 +1420,8 @@
       let currentPermissions = null;  // capabilities du user connecté, chargé à l'init
       
       document.addEventListener("DOMContentLoaded", async () => {
-          const user = btAuth.getUser();
+          // Mode cookie : profil réhydraté en mémoire (rien en stockage) avant tout affichage
+          const user = (await btAuth.ready()) || btAuth.getUser();
           // Garde locale supplémentaire (requireAuth fait déjà le job, ceinture + bretelles)
           if (!user || (user.role !== "admin" && user.role !== "staff")) {
               window.location.href = "login.html";
@@ -2130,10 +2131,11 @@
           const btn = document.getElementById("pin-modal-pdf");
           btn.disabled = true;
           try {
-              const res = await fetch(BT_API + "/admin/staff/" + pinModalState.id + "/welcome.pdf", {
-                  method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + btAuth.getToken() },
+              const res = await btFetchRaw("/admin/staff/" + pinModalState.id + "/welcome.pdf", {
+                  method: "POST", headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({ pin: pinModalState.pin }),
               });
+              if (!res) return;
               if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.detail || "Erreur " + res.status); }
               const url = URL.createObjectURL(await res.blob());
               const a = document.createElement("a");
@@ -2180,7 +2182,7 @@
                   await btApi.put("/auth/pin", { old_pin: oldPin, new_pin: p1 });
                   const u = btAuth.getUser() || {};
                   u.must_change_pin = false;
-                  try { localStorage.setItem("bt_user", JSON.stringify(u)); } catch (ex) {}
+                  btAuth.save(btAuth.getToken(), null, u);
                   window.location.reload();
               } catch (ex) {
                   err.textContent = ex.message || "Erreur";
@@ -3447,7 +3449,7 @@
     </script>
       <!-- Back-office « Contenu du site » (textes, images, FAQ, pages légales) -->
     <script src="admin-cms.js"></script>
-    <script src="admin-invitations.js"></script>
+    <script src="admin-invitations.js?v=20261129"></script>
     <script src="admin-events.js?v=20261102"></script>
 </body>
 </html>

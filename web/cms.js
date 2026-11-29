@@ -322,7 +322,7 @@
       var m = /[?&]emplacements=([01])/.exec(location.search);
       if (m) { if (m[1] === "1") sessionStorage.setItem("goevent_zone_preview", "1"); else sessionStorage.removeItem("goevent_zone_preview"); }
       if (sessionStorage.getItem("goevent_zone_preview") !== "1") return false;
-      var u = JSON.parse(localStorage.getItem("bt_user") || "null");
+      var u = typeof btAuth !== "undefined" ? btAuth.getUser() : null;   // rôle seul suffit
       return !!u && (u.role === "admin" || u.role === "staff");
     } catch (e) { return false; }
   }

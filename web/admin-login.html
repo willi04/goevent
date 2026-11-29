@@ -13,7 +13,7 @@
       href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
       rel="stylesheet"
     />
-    <script src="bt-api.js?v=20261102"></script>
+    <script src="bt-api.js?v=20261129"></script>
     <style>
       body {
         font-family: "Manrope", sans-serif;
@@ -23,7 +23,7 @@
         font-family: "Plus Jakarta Sans", sans-serif;
       }
     </style>
-    <script src="auth-guard.js"></script>
+    <script src="auth-guard.js?v=20261129"></script>
     <script>
         requireGuest();
     </script>
@@ -164,23 +164,27 @@
 
           try {
             // On appelle ton API avec les bonnes clés !
+            // Mode cookie : jeton de renouvellement en cookie HttpOnly, rien dans le navigateur.
             const res = await btApi.post("/auth/login", {
               phone_number,
               pin_code,
-            });
+            }, { headers: { "X-GoEvent-Auth": "cookie" } });
 
             if (
               res.user.role === "admin" ||
               res.user.role === "staff" ||
               res.user.role === "commercial"
             ) {
-              btAuth.save(res.access_token, res.refresh_token, res.user);
+              btAuth.setSession(res.access_token, res.user);
               if (res.user.must_change_pin) {
                 showPinChange(pin_code);
                 return;
               }
               window.location.href = "admin.html";
             } else {
+              // Pas un compte de l'équipe : la session ouverte est refermée aussitôt.
+              btAuth.setSession(res.access_token, res.user);
+              btApi.post("/auth/logout", {}).catch(() => {});
               errText.textContent =
                 "Accès refusé : Ce portail est strictement réservé au personnel GoEvent.";
               errBox.classList.remove("hidden");
@@ -205,7 +209,7 @@
         const box = document.getElementById("error-msg");
         document.getElementById("error-text").textContent = "Reconnectez-vous avec votre code PIN provisoire pour choisir votre propre code.";
         box.classList.remove("hidden");
-        try { localStorage.removeItem("bt_token"); localStorage.removeItem("bt_refresh_token"); localStorage.removeItem("bt_user"); } catch (e) {}
+        try { _btLsDel(); _btClearHint(); } catch (e) {}
       }
       document.getElementById("pin-change-form").addEventListener("submit", async function (e) {
         e.preventDefault();
@@ -221,7 +225,7 @@
           await btApi.put("/auth/pin", { old_pin: provisionalPin, new_pin: p1 });
           const u = btAuth.getUser() || {};
           u.must_change_pin = false;
-          localStorage.setItem("bt_user", JSON.stringify(u));
+          btAuth.save(btAuth.getToken(), null, u);
           provisionalPin = null;
           window.location.href = "admin.html";
         } catch (ex) {

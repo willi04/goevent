@@ -10,12 +10,17 @@
  * @param {string[]|null} allowedRoles - Rôles autorisés. null = tous les connectés.
  * @param {string} redirectTo - Page de redirection si non autorisé.
  */
-function requireAuth(allowedRoles = null, redirectTo = "login.html") {
-    const token = localStorage.getItem("bt_token");
-    const user  = JSON.parse(localStorage.getItem("bt_user") || "null");
+// Source unique : btAuth (bt-api.js), qui gère l'ancien mode (localStorage) et le mode cookie
+// (rien en stockage : rôle lu dans l'indicateur ge_auth, profil en mémoire après btAuth.ready()).
+function _agUser() {
+    return (typeof btAuth !== "undefined" && btAuth.isLogged()) ? btAuth.getUser() : null;
+}
 
-    // 1. Pas de token ou pas d'utilisateur → login
-    if (!token || !user) {
+function requireAuth(allowedRoles = null, redirectTo = "login.html") {
+    const user = _agUser();
+
+    // 1. Pas de session → login
+    if (!user) {
         _redirectWithMessage(redirectTo, "Connectez-vous pour accéder à cette page.");
         return false;
     }
@@ -35,10 +40,11 @@ function requireAuth(allowedRoles = null, redirectTo = "login.html") {
  * @param {string} redirectTo - Page de redirection si déjà connecté.
  */
 function requireGuest(redirectTo = null) {
-    const token = localStorage.getItem("bt_token");
-    const user  = JSON.parse(localStorage.getItem("bt_user") || "null");
+    const user = _agUser();
+    const legacy = typeof btAuth !== "undefined" && btAuth.mode() === "legacy";
+    const token = legacy ? btAuth.getToken() : null;
 
-    if (token && user && !_isTokenExpired(token)) {
+    if (user && (!legacy || (token && !_isTokenExpired(token)))) {
         const dest = redirectTo || _getDashboardByRole(user.role);
         window.location.href = dest;
         return false;
@@ -50,19 +56,15 @@ function requireGuest(redirectTo = null) {
  * Retourne l'utilisateur connecté ou null.
  */
 function getAuthUser() {
-    const token = localStorage.getItem("bt_token");
-    const user  = JSON.parse(localStorage.getItem("bt_user") || "null");
-    if (!token || !user || _isTokenExpired(token)) return null;
-    return user;
+    return _agUser();
 }
 
 /**
  * Déconnecte l'utilisateur et redirige vers l'accueil.
  */
 function authLogout() {
-    localStorage.removeItem("bt_token");
-    localStorage.removeItem("bt_user");
     sessionStorage.clear();
+    if (typeof btAuth !== "undefined") return btAuth.logout();
     window.location.href = "index.html";
 }
 

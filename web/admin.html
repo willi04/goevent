@@ -1436,20 +1436,28 @@
           // Nom affiché dans le header
           document.getElementById("admin-name").textContent = user.name || "Membre GoEvent";
       
-          // Charger les permissions AVANT toute autre initialisation
-          try {
-              currentPermissions = await btApi.get("/admin/staff/me/permissions");
-          } catch (err) {
-              // PIN réinitialisé pendant une session ouverte : le serveur exige le changement
-              if (err && /PIN provisoire/.test(err.message || "")) {
-                  showForcedPinChange();
-                  return;
+          // Charger les permissions AVANT toute autre initialisation.
+          // Erreur réseau ou serveur (coupure, redéploiement de l'API) : on réessaie, JAMAIS de
+          // déconnexion — une session réellement finie est déjà gérée par btFetch (401).
+          for (let essai = 1; ; essai++) {
+              try {
+                  currentPermissions = await btApi.get("/admin/staff/me/permissions");
+                  break;
+              } catch (err) {
+                  // PIN réinitialisé pendant une session ouverte : le serveur exige le changement
+                  if (err && /PIN provisoire/.test(err.message || "")) {
+                      showForcedPinChange();
+                      return;
+                  }
+                  console.error("Permissions (essai " + essai + ") :", err);
+                  if (essai >= 4) {
+                      btToast("Impossible de charger vos droits pour l'instant (réseau ?). Rechargez la page.", "error");
+                      return;
+                  }
+                  await new Promise((r) => setTimeout(r, 1500 * essai));
               }
-              console.error("Impossible de charger les permissions :", err);
-              btToast("Erreur de chargement des permissions. Veuillez vous reconnecter.", "error");
-              setTimeout(() => btAuth.logout(), 2000);
-              return;
           }
+          if (!currentPermissions) return;   // déconnexion en cours (session finie)
       
           // Personnaliser le header selon le profil
           _applyProfileHeader(currentPermissions);

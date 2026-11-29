@@ -16,9 +16,9 @@ const SENTRY_ENV_FE = /^(www\.)?goevent\.africa$/.test(window.location.hostname)
     console.log("[Sentry FE] Désactivé (DSN non configurée)");
     return;
   }
+  // Script hébergé sur le site (tools/front, version figée) : plus de code tiers chargé depuis un CDN
   const script = document.createElement("script");
-  script.src = "https://browser.sentry-cdn.com/8.40.0/bundle.tracing.min.js";
-  script.crossOrigin = "anonymous";
+  script.src = "/vendor/sentry-browser-8.40.0.min.js";
   script.onload = function () {
     Sentry.init({
       dsn: SENTRY_DSN_FRONTEND,

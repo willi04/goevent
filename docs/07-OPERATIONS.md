@@ -469,6 +469,15 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
 
 ## Monitoring
 
+### Content-Security-Policy du front
+
+Livrée en `Content-Security-Policy-Report-Only` (29/11/2026) : rien n'est
+bloqué, chaque violation part dans Sentry (projet front, onglet Issues, type
+« CSP »). Passage en mode bloquant après une à deux semaines sans violation
+légitime : dans `web/vercel.json`, renommer la clé en
+`Content-Security-Policy` (même valeur). Une violation venant d'une extension
+de navigateur (`chrome-extension://…`, `moz-extension://…`) est à ignorer.
+
 ### Logs à surveiller (Render)
 
 | Motif | Sens | Action |

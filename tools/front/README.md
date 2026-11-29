@@ -1,4 +1,4 @@
-# tools/front — ressources statiques du front
+# tools/front — ressources statiques du front (CSS, Sentry, icônes)
 
 Le site (Vercel, dossier `web/`) n'a **pas d'étape de build** : les ressources générées
 sont commitées. Ce dossier sert à les régénérer ; la CI (`.github/workflows/front-assets.yml`)
@@ -9,7 +9,7 @@ refuse un commit où elles ne sont plus à jour.
 ```bash
 cd tools/front
 npm ci            # une fois (Node 20)
-npm run build     # recompile les 4 feuilles
+npm run build     # recompile les 4 feuilles + le script Sentry
 npm run check     # ce que fait la CI
 ```
 
@@ -17,6 +17,13 @@ npm run check     # ce que fait la CI
 - `tailwind/theme.js` : couleurs et polices communes.
 - `tailwind/make-config.js` : contenu scanné (pages du groupe + `bt-api.js`, `cms.js`, `pwa.js`,
   + `admin-*.js` pour `app`) et classes présentes seulement en base (`DB_CLASSES`).
+
+## Sentry (`web/vendor/sentry-browser-<version>.min.js`)
+
+Généré par `npm run build` (esbuild) depuis `@sentry/browser` (version figée dans `package.json`),
+limité aux fonctions exportées par `sentry/entry.js` ; même API que l'ancien script CDN
+(`window.Sentry`). Monter de version : changer la version dans `package.json`, `npm install`,
+`npm run build`, puis mettre à jour le nom du fichier dans `web/bt-api.js` (`loadSentryFE`).
 
 ## Police d'icônes (`web/fonts/material-symbols/material-symbols-outlined.woff2`)
 

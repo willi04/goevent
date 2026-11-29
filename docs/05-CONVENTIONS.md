@@ -535,6 +535,19 @@ malveillant si l'organisateur est hostile.
   serveur traite entraîne un second clic, donc un double paiement.
 - Incrémenter `APP_VERSION` à chaque modification du fichier ou de
   l'App Shell.
+- Il ne met en cache que les images **du site** : une image d'un autre
+  domaine est chargée directement par le navigateur (ses `fetch` relèvent de
+  `connect-src`, limité au site, à l'API et à Sentry).
+
+### Content-Security-Policy (`web/vercel.json`)
+
+- Aucun script, style, police ou appel réseau vers un nouveau domaine sans
+  mettre à jour la CSP dans le même patch (et de préférence : héberger le
+  fichier dans `web/vendor/` ou le générer dans `tools/front`).
+- Pas d'`eval`, pas de `new Function`, pas d'`<iframe>`, pas de formulaire
+  posté vers un autre domaine.
+- Test avant livraison : servir `web/` avec la CSP **bloquante** et rejouer
+  les parcours ; zéro violation hors environnement de test.
 
 ### Localisation
 

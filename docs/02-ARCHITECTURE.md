@@ -30,7 +30,7 @@ toute personne qui va modifier le code ou évaluer sa qualité structurelle.
 | Comportement | JavaScript vanilla | Pas de framework, pas de transpilation |
 | Polices | Hébergées dans `web/fonts/` (`web/css/fonts.css`) | Manrope, Plus Jakarta Sans (variables), Material Symbols réduite aux icônes de `tools/front/icons.txt` ; plus de Google Fonts |
 | Session | Cookie HttpOnly (API) + mémoire | Aucun jeton ni profil en localStorage (flux 1) |
-| Monitoring | Sentry browser via CDN | Chargé conditionnellement |
+| Monitoring | Sentry browser hébergé (`web/vendor/sentry-browser-8.40.0.min.js`, généré par `tools/front`) | Chargé à la demande par `bt-api.js` ; plus aucun script tiers |
 | Hébergement | Render (statique) | Même service que le backend |
 
 ### Intégrations externes
@@ -166,8 +166,19 @@ Fonctions pures utilitaires, sans état, sans dépendance à FastAPI.
 ### Le dossier `middleware/`
 
 Un seul middleware actuellement : `security_headers.py` qui ajoute les
-en-têtes HTTP de sécurité standard (CSP, X-Frame-Options, etc.) sur toutes
-les réponses.
+en-têtes HTTP de sécurité standard sur toutes les réponses de l'API : CSP
+`default-src 'none'` (l'API ne sert ni page ni script ; seule exception
+`/docs` et `/redoc`, Swagger UI), X-Frame-Options, HSTS, etc.
+
+Le front (Vercel) a ses propres en-têtes dans `web/vercel.json`, règle `/(.*)` :
+`Content-Security-Policy-Report-Only` (rapports vers Sentry, rubrique
+Security), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+`Permissions-Policy` (caméra réservée au site pour le scanner). HSTS est posé
+par Vercel. Politique : scripts, styles, polices et appels réseau uniquement
+depuis le site, l'API et l'ingestion Sentry ; images `https:` (images externes
+des annonces et événements) ; aucun cadre, ni dans un sens ni dans l'autre.
+`'unsafe-inline'` reste autorisé tant que les scripts et gestionnaires `on*=`
+inline n'ont pas été sortis des pages (lot 7).
 
 ## Flux de données principaux
 

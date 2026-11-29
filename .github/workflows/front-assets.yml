@@ -1,4 +1,4 @@
-name: Front — CSS compilé et icônes à jour
+name: Front — CSS compilé, Sentry et icônes à jour
 
 # Le site n'a pas de build sur Vercel : web/css/tw-*.css et la police d'icônes sont commités.
 # Ce contrôle échoue si une classe Tailwind ou une icône a été ajoutée sans régénération
@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: CSS Tailwind à jour
+      - name: CSS Tailwind et Sentry à jour
         working-directory: tools/front
         run: npm ci --no-audit --no-fund && npm run check
       - uses: actions/setup-python@v5

@@ -473,7 +473,9 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
 
 Livrée en `Content-Security-Policy-Report-Only` (29/11/2026) : rien n'est
 bloqué, chaque violation part dans Sentry (projet front, onglet Issues, type
-« CSP »). Passage en mode bloquant après une à deux semaines sans violation
+« CSP »). Depuis le lot 7 (29/11/2026), `script-src 'self'` sans
+`'unsafe-inline'` : une violation `script-src-elem` / `script-src-attr` signale
+un script ou un `on*=` en ligne oublié (la CI `actions.py` doit l'empêcher). Passage en mode bloquant après une à deux semaines sans violation
 légitime : dans `web/vercel.json`, renommer la clé en
 `Content-Security-Policy` (même valeur). Une violation venant d'une extension
 de navigateur (`chrome-extension://…`, `moz-extension://…`) est à ignorer.

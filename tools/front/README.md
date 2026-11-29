@@ -46,7 +46,9 @@ et dans `web/sw.js` (`APP_SHELL`, `APP_VERSION`).
 python tools/front/actions.py check   # ce que fait la CI
 ```
 
-Pour les pages de `PAGES` : aucun script ni gestionnaire `on*=` en ligne (HTML et gabarits JS),
-grammaire des `data-on-*` respectée, toute action appelée enregistrée. Règles : docs/05
+Pour toutes les pages de `web/` : aucun script ni gestionnaire `on*=` en ligne (HTML, gabarits JS,
+`setAttribute("on…")`), grammaire des `data-on-*` respectée, toute action appelée enregistrée,
+pas de `data-on-*` sur une page sans `bt-api.js`, scripts des pages de l'App Shell présents dans
+`web/sw.js`. Règles : docs/05
 (« Actions déclaratives »). Les scripts extraits des pages (`web/js/<page>-<n>.js`) sont scannés
 par Tailwind avec leur page.

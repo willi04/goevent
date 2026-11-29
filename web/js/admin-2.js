@@ -815,7 +815,7 @@
          renderContractStats(allContracts);
          renderContracts();
      } catch (e) {
-         tbody.innerHTML = `<tr><td colspan="7" class="text-center text-red-500 py-8 text-sm">${e.message || 'Erreur'}</td></tr>`;
+         tbody.innerHTML = `<tr><td colspan="7" class="text-center text-red-500 py-8 text-sm">${_btEscapeHtml(e.message || 'Erreur')}</td></tr>`;
      }
  }
  
@@ -1039,7 +1039,7 @@ function applyPricing(days, amount) {
          renderSlideStats(allSlides);
          renderSlides();
      } catch (e) {
-         grid.innerHTML = `<div class="col-span-full text-center text-red-500 py-8 text-sm">${e.message || 'Erreur'}</div>`;
+         grid.innerHTML = `<div class="col-span-full text-center text-red-500 py-8 text-sm">${_btEscapeHtml(e.message || 'Erreur')}</div>`;
      }
  }
  
@@ -1612,7 +1612,7 @@ function applyPricing(days, amount) {
  
          renderRefunds();
      } catch (e) {
-         tbody.innerHTML = `<tr><td colspan="7" class="text-center text-red-500 py-8 text-sm">${e.message || 'Erreur'}</td></tr>`;
+         tbody.innerHTML = `<tr><td colspan="7" class="text-center text-red-500 py-8 text-sm">${_btEscapeHtml(e.message || 'Erreur')}</td></tr>`;
      }
  }
  
@@ -1774,7 +1774,7 @@ function applyPricing(days, amount) {
          renderFbPacks();
          updateFbPackBadge(allFbPacks);
      } catch (e) {
-         listEl.innerHTML = `<div class="card p-6 text-center text-red-500 text-sm">${e.message || 'Erreur de chargement'}</div>`;
+         listEl.innerHTML = `<div class="card p-6 text-center text-red-500 text-sm">${_btEscapeHtml(e.message || 'Erreur de chargement')}</div>`;
      }
  }
  

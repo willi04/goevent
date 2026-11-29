@@ -177,12 +177,11 @@ Security), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
 par Vercel. Politique : scripts, styles, polices et appels réseau uniquement
 depuis le site, l'API et l'ingestion Sentry ; images `https:` (images externes
 des annonces et événements) ; aucun cadre, ni dans un sens ni dans l'autre.
-`'unsafe-inline'` reste autorisé tant que les scripts et gestionnaires `on*=`
-inline n'ont pas été sortis de toutes les pages : back-office (lot 7a) et pages
-publiques / connexion (lot 7b-1) faits — actions `data-on-*` interprétées par
-`bt-api.js`, docs/05 « Actions déclaratives » ; tableaux de bord, scanner,
-paiement et pages autonomes au lot 7b-2, qui retire `'unsafe-inline'` de
-`script-src`.
+Scripts : `script-src 'self'`, sans `'unsafe-inline'` ni `'unsafe-eval'` (lot 7) :
+aucune page n'a de script ni de gestionnaire `on*=` en ligne ; les clics passent
+par les actions `data-on-*` interprétées par `bt-api.js` (docs/05 « Actions
+déclaratives »), contrôlées par la CI. Styles : `'unsafe-inline'` conservé
+(attributs `style=` et styles posés par le JS).
 
 ## Flux de données principaux
 

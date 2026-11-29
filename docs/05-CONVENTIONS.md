@@ -406,9 +406,8 @@ neuve au premier chargement après déploiement.
 
 ### Actions déclaratives (pas de JavaScript en ligne)
 
-Objectif : CSP `script-src 'self'` sans `'unsafe-inline'`. Pages converties
-(lot 7a : back-office ; lot 7b-1 : pages publiques, connexion, inscription ;
-lot 7b-2 : toutes) :
+CSP `script-src 'self'` sans `'unsafe-inline'` (`web/vercel.json`) : **toutes**
+les pages (lot 7) suivent ces règles, une page nouvelle aussi :
 
 - **Aucun `<script>` sans `src`** (sauf blocs de données `application/json`,
   `application/ld+json`). Le code d'une page vit dans `web/js/<page>-<n>.js`,
@@ -423,8 +422,13 @@ lot 7b-2 : toutes) :
   `false`, `null`, `this`, `event`, `this.value`, `this.checked` ; plus
   `return false`. Rien n'est évalué : pas d'expression, pas d'objet, pas de
   `window.location=` (utiliser `go('page.html?id=3')`, chemin du site seulement),
-  pas de `event.stopPropagation()` (utiliser `stop(event)`). Un objet à
-  transmettre se passe par son id (`previewSlideById(${Number(s.id)})`).
+  pas de `event.stopPropagation()` (utiliser `stop(event)`), pas de
+  `history.back()` / `location.reload()` (`back()`, `reload()`), pas de
+  `this.parentElement.remove()` / `this.closest('.x').remove()`
+  (`removeParent(this)`, `closeClosest(this, '.x')`). Un objet ou un texte à
+  transmettre se passe par son id ou par un contexte en mémoire
+  (`previewSlideById(${Number(s.id)})`, `ouvrirModalPaiementCtx()`), jamais par
+  une chaîne recollée dans l'attribut.
 - Enregistrement, en fin de script de page (résolu au clic, ordre de chargement
   indifférent) :
   `window.BT_ACTIONS_LAZY = Object.assign(window.BT_ACTIONS_LAZY || {}, { showTab: () => showTab });`
@@ -438,8 +442,9 @@ lot 7b-2 : toutes) :
   n'excuse pas l'injection.
 - Page de l'App Shell (`APP_SHELL` de `web/sw.js`) : ses scripts `web/js/`
   y figurent avec le même `?v=`, sinon elle s'ouvre hors ligne sans son code.
-- Contrôle : `python tools/front/actions.py check` (CI) ; une page convertie
-  s'ajoute à `PAGES` dans ce fichier.
+- Page sans `bt-api.js` (simulateur, pages autonomes) : pas de `data-on-*`
+  (aucun interpréteur) ; `addEventListener` dans son script.
+- Contrôle : `python tools/front/actions.py check` (CI, toutes les pages de `web/`).
 
 ### Garde d'authentification
 
@@ -486,6 +491,8 @@ peuple à partir d'un état (variable JS), et cette fonction est appelée
 du DOM et le re-render — choisir un pattern par page.
 
 ### Sécurité XSS
+
+`btToast(message)` affiche le message en **texte** (jamais de HTML dedans).
 
 L'injection HTML via `innerHTML` est autorisée mais uniquement pour du
 contenu contrôlé par le développeur (template) mêlé à des variables

@@ -2,7 +2,7 @@
 
   python tools/front/actions.py check
 
-Pour chaque page de PAGES (web/<page>.html) et les scripts locaux qu'elle charge :
+Pour chaque page du site (web/**/*.html) et les scripts locaux qu'elle charge :
   1. aucun script en ligne dans le HTML (sauf blocs de données JSON / JSON-LD) ;
   2. aucun gestionnaire en ligne (onclick="…", onerror="…") ni URL javascript:, dans le HTML
      comme dans les gabarits HTML écrits en chaînes JS ;
@@ -22,11 +22,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "web"
 
-# Pages converties (lots 7a, 7b-1). Le lot 7b-2 ajoute les autres pages jusqu'à couvrir tout web/*.html.
-PAGES = ["admin", "admin-login",
-         # lot 7b-1 : pages publiques et connexion
-         "a_propos", "cgu", "confidentialite", "mentions", "remboursements", "centre_aide", "feedback", "follow",
-         "index", "event", "event_detail", "partenaire", "invitations", "login", "signup"]
+# Toutes les pages du site (lot 7 terminé) : une page ajoutée est contrôlée d'office.
+PAGES = sorted(p.relative_to(WEB).with_suffix("").as_posix() for p in WEB.rglob("*.html")
+               if not {"vendor", "node_modules"} & set(p.parts))
 # Toujours chargés avec les pages (gabarits partagés)
 SHARED = ["bt-api.js", "cms.js", "pwa.js", "auth-guard.js"]
 
@@ -123,6 +121,9 @@ def _object_keys(txt, start):
                 q = None
             i += 1
             continue
+        if c == "\\":  # échappement dans une regex littérale (/^\/\//) : ne pas y voir un commentaire
+            i += 2
+            continue
         if txt.startswith("//", i):
             i = txt.find("\n", i)
             i = len(txt) if i < 0 else i
@@ -195,12 +196,13 @@ SCRIPT_SRC = re.compile(r"<script\b[^>]*\bsrc\s*=\s*[\"']([^\"']+)[\"']", re.I)
 AUTO_EVENTS = {"error", "load"}
 
 
-def local_scripts(page_html):
+def local_scripts(page_html, page_dir=WEB):
     out = []
     for src in SCRIPT_SRC.findall(page_html):
         if re.match(r"^(?:[a-z]+:)?//", src, re.I):
             continue
-        p = (WEB / src.split("?")[0].lstrip("/")).resolve()
+        path = src.split("?")[0]
+        p = ((WEB / path.lstrip("/")) if path.startswith("/") else (page_dir / path)).resolve()
         if p.is_file() and WEB in p.parents:
             out.append(p)
     return out
@@ -227,16 +229,16 @@ def check():
     # ses actions sont contrôlées contre l'union des enregistrements de toutes les pages.
     all_js = set(shared_paths)
     for page in PAGES:
-        all_js.update(local_scripts((WEB / (page + ".html")).read_text(encoding="utf-8")))
+        hp = WEB / (page + ".html")
+        all_js.update(local_scripts(hp.read_text(encoding="utf-8"), hp.parent))
     union_normal, union_auto = registered(p.read_text(encoding="utf-8") for p in all_js)
     for page in PAGES:
         hp = WEB / (page + ".html")
         h = hp.read_text(encoding="utf-8")
-        scripts = local_scripts(h)
-        for s in SHARED:
-            if (WEB / s) not in scripts:
-                scripts.append(WEB / s)
+        # Seulement ce que la page charge : une page sans bt-api.js n'a pas d'interpréteur data-on-*
+        scripts = local_scripts(h, hp.parent)
         texts = {p: p.read_text(encoding="utf-8") for p in scripts}
+        has_interp = (WEB / "bt-api.js") in scripts
         normal, auto = registered(texts.values())
 
         for m in INLINE_SCRIPT.finditer(h):
@@ -248,6 +250,9 @@ def check():
             errors.append("%s : URL javascript:" % rel(hp))
 
         def need(name, ev, where, shared=False):
+            if not has_interp and not shared:
+                errors.append("%s : data-on-%s sans bt-api.js (aucun interpréteur sur cette page)" % (where, ev))
+                return
             n_reg, a_reg = (union_normal, union_auto) if shared else (normal, auto)
             if ev in AUTO_EVENTS:
                 if name not in a_reg:

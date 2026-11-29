@@ -32,14 +32,14 @@
       <div><p class="font-bold text-sm" id="sb-name">Artiste</p><p class="text-xs text-gray-500" id="sb-role">Artiste · Bangui Tickets</p></div>
     </div>
     <nav class="flex-1">
-      <button class="sb-link active" onclick="showSection('dash')"><span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1">dashboard</span>Tableau de bord</button>
-      <button class="sb-link" onclick="showSection('events')"><span class="material-symbols-outlined">event</span>Mes Événements</button>
-      <button class="sb-link" onclick="showSection('create')"><span class="material-symbols-outlined">add_circle</span>Créer un événement</button>
-      <button class="sb-link" onclick="showSection('subscribers')"><span class="material-symbols-outlined">group</span>Abonné(e)s</button>
-      <button class="sb-link" onclick="btShowFavorites()"><span class="material-symbols-outlined">favorite</span>Favoris</button>
-      <button class="sb-link" onclick="btShowSettings()"><span class="material-symbols-outlined">settings</span>Paramètres</button>
+      <button class="sb-link active" data-on-click="showSection('dash')"><span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1">dashboard</span>Tableau de bord</button>
+      <button class="sb-link" data-on-click="showSection('events')"><span class="material-symbols-outlined">event</span>Mes Événements</button>
+      <button class="sb-link" data-on-click="showSection('create')"><span class="material-symbols-outlined">add_circle</span>Créer un événement</button>
+      <button class="sb-link" data-on-click="showSection('subscribers')"><span class="material-symbols-outlined">group</span>Abonné(e)s</button>
+      <button class="sb-link" data-on-click="btShowFavorites()"><span class="material-symbols-outlined">favorite</span>Favoris</button>
+      <button class="sb-link" data-on-click="btShowSettings()"><span class="material-symbols-outlined">settings</span>Paramètres</button>
     </nav>
-    <button onclick="btAuth.logout()" class="sb-link" style="color:#dc2626;margin-top:8px"><span class="material-symbols-outlined">logout</span>Se déconnecter</button>
+    <button data-on-click="btAuth.logout()" class="sb-link" style="color:#dc2626;margin-top:8px"><span class="material-symbols-outlined">logout</span>Se déconnecter</button>
   </aside>
 
   <!-- MAIN -->
@@ -69,14 +69,14 @@
         </div>
         <h3 class="text-lg font-extrabold font-headline mb-3">Derniers événements</h3>
         <div id="ev-list" class="space-y-3"></div>
-        <button onclick="showSection('create')" class="mt-6 px-6 py-3 lush-gradient text-white font-bold rounded-full text-sm shadow-lg shadow-primary/25">+ Créer un événement</button>
+        <button data-on-click="showSection('create')" class="mt-6 px-6 py-3 lush-gradient text-white font-bold rounded-full text-sm shadow-lg shadow-primary/25">+ Créer un événement</button>
       </div>
 
       <!-- MES ÉVÉNEMENTS -->
       <div id="sec-events" class="hidden">
         <div class="flex items-center justify-between mb-6">
           <h2 class="text-2xl font-extrabold font-headline">Mes Événements</h2>
-          <button onclick="showSection('create')" class="px-5 py-2.5 lush-gradient text-white font-bold rounded-full text-sm">+ Créer</button>
+          <button data-on-click="showSection('create')" class="px-5 py-2.5 lush-gradient text-white font-bold rounded-full text-sm">+ Créer</button>
         </div>
         <div id="evfull-list" class="space-y-4"></div>
       </div>
@@ -93,7 +93,7 @@
             <div class="form-fld"><label class="form-lbl">Description</label><textarea class="form-inp" id="ce-desc" rows="3" placeholder="Décrivez votre événement, les artistes, l'ambiance..." style="resize:vertical"></textarea></div>
             <div class="form-fld">
               <label class="form-lbl">Catégorie</label>
-              <select class="form-inp" id="ce-cat" onchange="updatePricingMode()">
+              <select class="form-inp" id="ce-cat" data-on-change="updatePricingMode()">
                 <option>Concert</option><option>Spectacle</option><option>Sport</option><option>Fête / Soirée</option>
                 <option>Formation</option><option>Conférence</option><option>Exposition</option><option>Gastronomie</option><option>Culturel</option>
               </select>
@@ -124,7 +124,7 @@
           <!-- IMAGE -->
           <div class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 mb-5">
             <h3 class="font-extrabold font-headline text-base mb-4 flex items-center gap-2"><span class="w-7 h-7 bg-primary text-white rounded-full flex items-center justify-center text-xs font-bold">4</span> Affiche de l'événement</h3>
-            <div class="form-fld"><label class="form-lbl">URL de l'image</label><input class="form-inp" id="ce-img" placeholder="https://..." oninput="previewImg()"></div>
+            <div class="form-fld"><label class="form-lbl">URL de l'image</label><input class="form-inp" id="ce-img" placeholder="https://..." data-on-input="previewImg()"></div>
             <div id="img-preview" class="rounded-xl overflow-hidden hidden"><img id="img-prev-tag" class="w-full h-48 object-cover"></div>
             <div id="img-placeholder" class="h-32 bg-gray-50 border-2 border-dashed border-gray-200 rounded-xl flex items-center justify-center text-gray-400 text-sm">
               <div class="text-center"><div class="text-3xl mb-1">🖼️</div>Aperçu de l'affiche</div>
@@ -132,15 +132,15 @@
           </div>
           <!-- CTA -->
           <div class="flex gap-3">
-            <button onclick="showSection('dash')" class="px-6 py-3 border border-gray-200 rounded-full font-bold text-sm text-gray-600 hover:border-gray-300 transition-all">Annuler</button>
-            <button onclick="submitEvent()" id="ce-btn" class="flex-1 py-3 lush-gradient text-white font-bold rounded-full text-sm shadow-lg shadow-primary/25">🚀 Publier l'événement</button>
+            <button data-on-click="showSection('dash')" class="px-6 py-3 border border-gray-200 rounded-full font-bold text-sm text-gray-600 hover:border-gray-300 transition-all">Annuler</button>
+            <button data-on-click="submitEvent()" id="ce-btn" class="flex-1 py-3 lush-gradient text-white font-bold rounded-full text-sm shadow-lg shadow-primary/25">🚀 Publier l'événement</button>
           </div>
           <!-- PARTAGE -->
           <div id="share-section" class="hidden mt-6 bg-green-50 border border-green-200 rounded-2xl p-5">
             <p class="font-bold text-green-800 mb-3">🎉 Événement publié ! Partagez-le :</p>
             <div class="flex gap-2 flex-wrap">
-              <button onclick="shareWhatsApp()" class="flex items-center gap-2 bg-green-500 text-white px-4 py-2 rounded-full font-bold text-sm">📱 WhatsApp</button>
-              <button onclick="copyLink()" class="flex items-center gap-2 bg-white border border-gray-200 text-gray-700 px-4 py-2 rounded-full font-bold text-sm">🔗 Copier le lien</button>
+              <button data-on-click="shareWhatsApp()" class="flex items-center gap-2 bg-green-500 text-white px-4 py-2 rounded-full font-bold text-sm">📱 WhatsApp</button>
+              <button data-on-click="copyLink()" class="flex items-center gap-2 bg-white border border-gray-200 text-gray-700 px-4 py-2 rounded-full font-bold text-sm">🔗 Copier le lien</button>
             </div>
           </div>
         </div>
@@ -163,147 +163,18 @@
 
 <!-- Bottom nav mobile -->
 <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 flex justify-around py-2 z-50">
-  <button onclick="showSection('dash')" class="flex flex-col items-center gap-0.5 text-primary"><span class="material-symbols-outlined text-xl" style="font-variation-settings:'FILL' 1">dashboard</span><span class="text-[10px] font-bold">Accueil</span></button>
-  <button onclick="showSection('events')" class="flex flex-col items-center gap-0.5 text-gray-400"><span class="material-symbols-outlined text-xl">event</span><span class="text-[10px]">Events</span></button>
-  <button onclick="showSection('create')" class="flex flex-col items-center gap-0.5 -mt-5">
+  <button data-on-click="showSection('dash')" class="flex flex-col items-center gap-0.5 text-primary"><span class="material-symbols-outlined text-xl" style="font-variation-settings:'FILL' 1">dashboard</span><span class="text-[10px] font-bold">Accueil</span></button>
+  <button data-on-click="showSection('events')" class="flex flex-col items-center gap-0.5 text-gray-400"><span class="material-symbols-outlined text-xl">event</span><span class="text-[10px]">Events</span></button>
+  <button data-on-click="showSection('create')" class="flex flex-col items-center gap-0.5 -mt-5">
     <div class="w-12 h-12 lush-gradient rounded-full flex items-center justify-center shadow-lg"><span class="material-symbols-outlined text-white text-xl">add</span></div>
   </button>
-  <button onclick="btShowSettings()" class="flex flex-col items-center gap-0.5 text-gray-400"><span class="material-symbols-outlined text-xl">settings</span><span class="text-[10px]">Paramètres</span></button>
-  <button onclick="btAuth.logout()" class="flex flex-col items-center gap-0.5 text-red-400"><span class="material-symbols-outlined text-xl">logout</span><span class="text-[10px]">Sortir</span></button>
+  <button data-on-click="btShowSettings()" class="flex flex-col items-center gap-0.5 text-gray-400"><span class="material-symbols-outlined text-xl">settings</span><span class="text-[10px]">Paramètres</span></button>
+  <button data-on-click="btAuth.logout()" class="flex flex-col items-center gap-0.5 text-red-400"><span class="material-symbols-outlined text-xl">logout</span><span class="text-[10px]">Sortir</span></button>
 </nav>
 
-<script src="bt-api.js?v=2026112908"></script>
+<script src="bt-api.js?v=2026112909"></script>
 <script src="pwa.js"></script>
-<script>
-if(!btAuth.isLogged()){window.location.href='login.html';}
-var user=btAuth.getUser()||{};
-if(user.role==='fan'){window.location.href='user_dashboard.html';}
-document.getElementById('navbar').innerHTML=btNavbar();
-document.getElementById('dash-footer').innerHTML=btFooter();
-function fillUser(){
-document.getElementById('sb-avatar').textContent=btInitials(user.name);
-document.getElementById('sb-name').textContent=user.name||'Artiste';
-document.getElementById('sb-role').textContent=(user.org_name||user.name||'')+(user.org_type?' · '+user.org_type:' · '+user.role);
-document.getElementById('welcome-msg').textContent='Bonjour, '+(user.name||'').split(' ')[0]+' 👋';
-}
-fillUser();
-btAuth.ready().then(function(u){ if(u){ user=u; fillUser(); } });   // mode cookie : profil réhydraté
-
-function showSection(id){
-  ['dash','events','create','subscribers'].forEach(function(s){
-    var el=document.getElementById('sec-'+s);
-    if(el)el.classList.add('hidden');
-  });
-  var t=document.getElementById('sec-'+id);
-  if(t)t.classList.remove('hidden');
-  document.querySelectorAll('.sb-link').forEach(function(l){l.classList.remove('active');});
-}
-
-// Pricing mode selon catégorie
-var tierCats=['Concert','Spectacle','Sport','Fête / Soirée'];
-var lastEventId = null;
-
-function updatePricingMode(){
-  var cat=document.getElementById('ce-cat').value;
-  var hasTiers=tierCats.includes(cat);
-  var div=document.getElementById('price-tiers');
-  if(hasTiers){
-    div.innerHTML='<div class="bg-yellow-50 border border-yellow-200 rounded-xl p-3 mb-4"><p class="text-xs font-bold text-yellow-800">💡 '+cat+' : définissez 1 à 3 niveaux de prix</p></div>' +
-      '<div class="grid grid-cols-3 gap-3 mb-4">' +
-        '<div class="form-fld"><label class="form-lbl">🟢 Accès *</label><input class="form-inp" id="p-access" type="number" placeholder="FCFA" min="0"></div>' +
-        '<div class="form-fld"><label class="form-lbl">🟡 Medium</label><input class="form-inp" id="p-medium" type="number" placeholder="FCFA optionnel" min="0"></div>' +
-        '<div class="form-fld"><label class="form-lbl">🔴 VIP</label><input class="form-inp" id="p-vip" type="number" placeholder="FCFA optionnel" min="0"></div>' +
-      '</div>';
-  } else {
-    div.innerHTML='<div class="form-fld"><label class="form-lbl">Prix (FCFA) *</label><input class="form-inp" id="p-single" type="number" placeholder="ex: 5000 — 0 pour gratuit" min="0"></div>';
-  }
-}
-
-function previewImg(){
-  var url=document.getElementById('ce-img').value.trim();
-  var prev=document.getElementById('img-preview');
-  var ph=document.getElementById('img-placeholder');
-  if(url){prev.classList.remove('hidden');ph.classList.add('hidden');document.getElementById('img-prev-tag').src=url;}
-  else{prev.classList.add('hidden');ph.classList.remove('hidden');}
-}
-
-async function submitEvent(){
-  var title=document.getElementById('ce-title').value.trim();
-  var loc=document.getElementById('ce-loc').value.trim();
-  var date=document.getElementById('ce-date').value;
-  var time=document.getElementById('ce-time').value||'20:00';
-  var seats=document.getElementById('ce-seats').value;
-  var cat=document.getElementById('ce-cat').value;
-  var hasTiers=tierCats.includes(cat);
-  var price=0;
-  if(hasTiers){
-    var a=document.getElementById('p-access');
-    if(!a||!a.value){btToast('Renseignez le prix Accès','error');return;}
-    price=parseFloat(a.value)||0;
-  } else {
-    var s=document.getElementById('p-single');
-    price=parseFloat(s&&s.value)||0;
-  }
-  if(!title||!loc||!date||!seats){btToast('Remplissez tous les champs obligatoires','error');return;}
-  var btn=document.getElementById('ce-btn');
-  btn.classList.add('bt-loading');btn.textContent='Publication...';
-
-  var tierDesc='';
-  if(hasTiers){
-    var m=document.getElementById('p-medium');var v=document.getElementById('p-vip');
-    tierDesc='\n\n🎟️ TARIFS:\n• Accès : '+price+' FCFA'+(m&&m.value?'\n• Medium : '+m.value+' FCFA':'')+(v&&v.value?'\n• VIP : '+v.value+' FCFA':'');
-  }
-  try{
-    var d=await btApi.post('/events',{
-      title:title,description:document.getElementById('ce-desc').value.trim()+tierDesc,
-      location:loc,category:cat,event_date:new Date(date+'T'+time).toISOString(),
-      price:price,total_seats:parseInt(seats),
-      cover_image_url:document.getElementById('ce-img').value.trim()
-    });
-    lastEventId=d.event_id;
-    btToast('🎉 Événement publié !');
-    document.getElementById('share-section').classList.remove('hidden');
-    btn.classList.remove('bt-loading');btn.textContent='🚀 Publier l\'événement';
-    loadStats();
-  }catch(e){btToast(e.message,'error');btn.classList.remove('bt-loading');btn.textContent='🚀 Publier l\'événement';}
-}
-
-function shareWhatsApp(){
-  var title=document.getElementById('ce-title').value.trim();
-  var loc=document.getElementById('ce-loc').value.trim();
-  var msg='🎟️ *'+title+'*\n📍 '+loc+'\n\n👉 https://banguitickets.app/events/'+(lastEventId||'');
-  navigator.clipboard.writeText(msg).then(function(){btToast('Message copié ! Collez dans WhatsApp 📱');});
-}
-
-function copyLink(){
-  navigator.clipboard.writeText('https://banguitickets.app/events/'+(lastEventId||'')).then(function(){btToast('Lien copié !');});
-}
-
-async function loadStats(){
-  try{
-    var s=await btApi.get('/organizer/stats');
-    document.getElementById('s-sold').textContent=s.total_sold||0;
-    document.getElementById('s-events').textContent=s.total_events||0;
-    var rev=s.total_revenue||0;
-    document.getElementById('s-rev').textContent=rev>=1000?Math.round(rev/1000)+'.000 FCFA':rev+' FCFA';
-    if(s.events&&s.events.length){
-      var html=s.events.slice(0,5).map(function(e){
-        return '<div class="bg-white rounded-xl p-4 flex items-center gap-3 shadow-sm border border-gray-100">' +
-          '<div class="flex-1 min-w-0"><p class="font-bold text-sm truncate">'+e.title+'</p><p class="text-xs text-gray-500">'+btDate(e.event_date)+'</p></div>' +
-          '<div class="text-right flex-shrink-0"><p class="font-bold text-sm text-primary">'+(e.seats_sold||0)+'/'+e.total_seats+' vendus</p>' +
-          '<p class="text-xs text-gray-500">'+btPrice(e.revenue)+'</p></div></div>';
-      }).join('');
-      document.getElementById('ev-list').innerHTML=html;
-      document.getElementById('evfull-list').innerHTML=html;
-    }
-    document.getElementById('sub-count').textContent='— abonné(e)s';
-  }catch(e){console.log('Stats:',e.message);}
-}
-
-// Init
-updatePricingMode();
-loadStats();
-</script>
+<script src="/js/artist_dashboard-1.js?v=2026112909"></script>
     <!-- Contenu éditable depuis le back-office (après bt-api.js : réutilise BT_API) -->
     <script src="cms.js?v=2026112908" defer></script>
 </body>

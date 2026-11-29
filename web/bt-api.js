@@ -196,7 +196,8 @@ function _btRunActions(el, ev, type) {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", sweep); else sweep();
 })();
 
-// Actions communes. go/stop : clic seulement ; img*/digitsOnly : sûres aussi en automatique.
+// Actions communes. go/stop/back/reload/removeParent/closeClosest : geste de l'utilisateur seulement ;
+// img*/digitsOnly : sûres aussi en automatique.
 var _btOmLogo = '<div class="w-14 h-14 bg-om-primary rounded-2xl flex items-center justify-center shadow-sm">' +
   '<span class="material-symbols-outlined text-white text-3xl" style="font-variation-settings: \'FILL\' 1">payments</span></div>';
 var BT_SAFE_ACTIONS = {
@@ -210,6 +211,11 @@ btActions(Object.assign({
   // Chemin relatif au site seulement : ni schéma (« : » exclu) ni « // » (URL vers un autre hôte)
   go: function (url) { url = String(url); if (/^[a-z0-9_\-./?=&%#]*$/i.test(url) && !/^\/\//.test(url)) window.location.href = url; },
   stop: function (ev) { ev.stopPropagation(); },
+  back: function () { history.back(); },
+  reload: function () { window.location.reload(); },
+  // Fermer un bloc (ligne ajoutée, fenêtre) : this.parentElement / this.closest(sélecteur)
+  removeParent: function (el) { if (el && el.parentElement) el.parentElement.remove(); },
+  closeClosest: function (el, sel) { var t = el && el.closest(String(sel)); if (t) t.remove(); },
 }, BT_SAFE_ACTIONS));
 
 // ── Auth ──────────────────────────────────────────────────────
@@ -555,12 +561,12 @@ function btToast(msg, type, duration ) {
  var icon = type === "error" ? "error" 
            : type === "info"  ? "info" 
            : "check_circle";
+  // Message en texte : il contient souvent une donnée externe (paramètre d'URL, réponse d'API)
   el.innerHTML =
     '<span class="material-symbols-outlined" style="font-size:1.3rem;font-variation-settings:\'FILL\' 1">' +
     icon +
-    "</span><span>" +
-    msg +
-    "</span>";
+    "</span><span></span>";
+  el.lastChild.textContent = msg == null ? "" : String(msg);
   el.onclick = function () {
     el.remove();
   };

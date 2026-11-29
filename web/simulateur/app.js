@@ -11,6 +11,12 @@
   function hide(id){$(id).style.display='none';}
   function show(id,d){$(id).style.display=d||'block';}
 
+  // Logo absent : repli sur la marque texte (ex-onerror en ligne, lot 7 : CSP sans 'unsafe-inline')
+  Array.prototype.forEach.call(document.querySelectorAll('img.logo-img'),function(img){
+    function fail(){if(img.parentNode){img.parentNode.classList.add('mark');img.remove();}}
+    if(img.complete&&img.naturalWidth===0)fail();else img.addEventListener('error',fail);
+  });
+
   var mem=null;
   function store(v){try{localStorage.setItem(KEY,JSON.stringify(v));}catch(e){mem=v;}}
   function load(){try{var r=localStorage.getItem(KEY);return r?JSON.parse(r):[];}catch(e){return mem||[];}}

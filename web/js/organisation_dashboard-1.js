@@ -1,0 +1,2500 @@
+// Extrait de organisation_dashboard.html (lot 7 : plus de script en ligne, CSP sans 'unsafe-inline').
+ let uploadedImageBase64 = "";
+ let user = {};
+
+ document.addEventListener("DOMContentLoaded", async () => {
+   // Garde auth (déplacée ici pour éviter race condition <head>)
+   if (typeof requireAuth === "function") requireAuth(["organizer"]);
+   
+   const nav = document.getElementById("navbar");
+   const footEl = document.getElementById("dash-footer");
+
+   setTimeout(() => loadPayoutHistory(), 1000);
+   
+   if (nav && typeof btNavbar === "function") nav.innerHTML = btNavbar();
+   if (footEl && typeof btFooter === "function")
+     footEl.innerHTML = btFooter();
+   // Bottom nav mobile (composant centralisé bt-api.js)
+   if (typeof btMobileBottomNav === "function") {
+     const bnEl = document.getElementById("bottom-nav-mobile");
+     if (bnEl) bnEl.innerHTML = btMobileBottomNav("compte");
+   }
+   // Promo simulateur (composant centralisé bt-api.js)
+   if (typeof btSimulatorPromo === "function") {
+     const spEl = document.getElementById("simulator-promo");
+     if (spEl) spEl.innerHTML = btSimulatorPromo("dashboard");
+   }
+
+   // Sections drawer (Aide + Support WhatsApp + Inviter un ami)
+   if (typeof btMobileDrawerSections === "function") {
+     const drawerSectionsEl = document.getElementById("mobile-drawer-sections");
+     if (drawerSectionsEl) drawerSectionsEl.innerHTML = btMobileDrawerSections();
+   }
+   
+   if (!btAuth.isLogged()) {
+     window.location.href = "login.html";
+     return;
+   }
+
+   // Profil complet (email, Orange Money, photo) depuis l'API : rien n'est gardé dans le navigateur
+   user = await btAuth.loadProfile(true);
+
+   const orgName =
+     user.org_name || user.organization_name || "Mon Organisation";
+   const userName = user.full_name || user.name || "Administrateur";
+
+   document
+     .querySelectorAll(".dyn-org-name")
+     .forEach((el) => (el.textContent = orgName));
+   document
+     .querySelectorAll(".dyn-user-name")
+     .forEach((el) => (el.textContent = userName));
+
+   const welcomeEl = document.getElementById("welcome-msg");
+   if (welcomeEl)
+     welcomeEl.textContent = `Bonjour, ${userName.split(" ")[0]} 👋`;
+   
+   // TEMP : annonce Orange Money pré-lancement (clés NGSER prod en attente, cf TECH_Core ROADMAP S0).
+   // Retirer ce bloc dès la bascule prod NGSER effectuée.
+   if (!sessionStorage.getItem("bt_om_notice_seen")) {
+     btToast(
+       "Le paiement Orange Money arrive très bientôt sur GoEvent. En attendant, publie tes événements gratuits dès maintenant pour construire ton audience. Bonne visite !",
+       "info",
+       12000
+     );
+     sessionStorage.setItem("bt_om_notice_seen", "1");
+   }
+   
+   const inputFullName = document.getElementById("set-fullname");
+   const inputPhone = document.getElementById("set-phone");
+   const inputOrgName = document.getElementById("set-orgname");
+   const inputEmail = document.getElementById("set-email");
+   const inputOrange = document.getElementById("set-orangemoney");
+   const inputPin = document.getElementById("set-pin");
+
+   if (inputFullName) inputFullName.value = userName;
+   if (inputPhone) inputPhone.value = user.phone_number || "";
+   if (inputOrgName) inputOrgName.value = orgName;
+   if (inputEmail) inputEmail.value = user.email || "";
+   if (inputOrange) inputOrange.value = user.orange_money || "";
+
+   // Activation de la validation en temps réel
+   if (inputFullName)
+     inputFullName.addEventListener("input", validateOrgSettingsForm);
+   if (inputOrgName)
+     inputOrgName.addEventListener("input", validateOrgSettingsForm);
+   if (inputEmail)
+     inputEmail.addEventListener("input", validateOrgSettingsForm);
+   if (inputOrange)
+     inputOrange.addEventListener("input", validateOrgSettingsForm);
+   if (inputPin) inputPin.addEventListener("input", validateOrgPinForm);
+
+   validateOrgSettingsForm();
+   validateOrgPinForm();
+
+   setTimeout(initAvatarUpload, 500);
+
+   addTierRow(true);
+   showSection("dash");
+   await loadOrganizerStats();
+   await loadEventsForAgents(); // Charge les événements dans le formulaire
+   await loadAgents();
+ });
+
+ function validateOrgSettingsForm() {
+   const btn = document.getElementById("btn-save-settings");
+   if (!btn) return;
+
+   const name = document.getElementById("set-fullname").value.trim();
+   const orgName = document.getElementById("set-orgname").value.trim();
+   const email = document.getElementById("set-email").value.trim();
+   const orange = document.getElementById("set-orangemoney").value.trim();
+
+   const origName = user.full_name || user.name || "Administrateur";
+   const origOrg =
+     user.org_name || user.organization_name || "Mon Organisation";
+   const origEmail = user.email || "";
+   const origOrange = user.orange_money || "";
+
+   const hasChanged =
+     name !== origName ||
+     orgName !== origOrg ||
+     email !== origEmail ||
+     orange !== origOrange;
+
+   let isValid = name.length >= 2 && orgName.length >= 2;
+
+   if (email !== "") {
+     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+     if (!emailRegex.test(email)) isValid = false;
+   }
+
+   btn.disabled = !(isValid && hasChanged);
+ }
+
+ function validateOrgPinForm() {
+   const btn = document.getElementById("btn-save-pin");
+   const pin = document.getElementById("set-pin");
+   if (!btn || !pin) return;
+   btn.disabled = !/^\d{6}$/.test(pin.value.trim());
+ }
+
+ function toggleMobileMenu() {
+   const menu = document.getElementById("mobile-menu");
+   const drawer = document.getElementById("mobile-drawer");
+
+   if (menu.classList.contains("hidden")) {
+     menu.classList.remove("hidden");
+     setTimeout(() => {
+       menu.classList.remove("opacity-0");
+       drawer.classList.remove("translate-x-full");
+     }, 10);
+   } else {
+     menu.classList.add("opacity-0");
+     drawer.classList.add("translate-x-full");
+     setTimeout(() => {
+       menu.classList.add("hidden");
+     }, 300);
+   }
+ }
+
+ function logout() {
+   // btAuth est un `const` global : absent de window → typeof (sinon la session n'était jamais fermée)
+   if (typeof btAuth !== "undefined" && btAuth.logout) btAuth.logout();
+   else localStorage.clear();
+   window.location.href = "login.html";
+ }
+ 
+ function showSection(id) {
+   const sections = [
+     "dash",
+     "events",
+     "create",
+     "followers",
+     "team",
+     "settings",
+     "finance",
+     "promotion",
+     "audience",
+   ];
+   sections.forEach((s) => {
+     const el = document.getElementById("sec-" + s);
+     const linkPC = document.getElementById("link-" + s);
+     const linkMoDrawer = document.getElementById(
+       "mo-link-" + s + "-drawer",
+     );
+
+     if (el) el.classList.add("hidden");
+     if (linkPC) linkPC.classList.remove("active");
+     if (linkMoDrawer) linkMoDrawer.classList.remove("active");
+   });
+
+   const target = document.getElementById("sec-" + id);
+   const targetLinkPC = document.getElementById("link-" + id);
+   const targetLinkMoDrawer = document.getElementById(
+     "mo-link-" + id + "-drawer",
+   );
+
+   if (target) {
+     target.classList.remove("hidden");
+     target.classList.add("block");
+   }
+   if (targetLinkPC) targetLinkPC.classList.add("active");
+   if (targetLinkMoDrawer) targetLinkMoDrawer.classList.add("active");
+ }
+
+// Charger automatiquement quand on entre dans la section
+ const originalShowSection = window.showSection;
+ window.showSection = function(section) {
+   originalShowSection(section);
+   if (section === "finance") { 
+     loadPayoutHistory();
+   }
+   if (section === "promotion") {
+     loadMyPromotions();
+     showPromoView("menu");
+   }
+   if (section === "audience") {
+     initAudienceSection();
+   }
+ };
+ 
+ function addTierRow(isFirst = false) {
+   const container = document.getElementById("tiers-container");
+   const row = document.createElement("div");
+   // FIX : Utilisation d'une grille propre sur mobile qui devient une ligne sur PC
+   row.className =
+     "grid grid-cols-2 sm:flex sm:flex-row gap-2 sm:gap-3 items-center tier-row w-full p-3 sm:p-0 bg-white sm:bg-transparent rounded-xl border border-gray-200 sm:border-none";
+
+   const btnDelete = isFirst
+     ? `<div class="hidden sm:block w-10 sm:w-12 shrink-0"></div>`
+     : `<button type="button" data-on-click="removeParent(this)" class="w-full col-span-2 sm:w-auto p-2.5 sm:p-3 text-red-500 bg-red-50 hover:bg-red-100 rounded-xl transition-all shrink-0 active:scale-95 flex items-center justify-center gap-1"><span class="material-symbols-outlined" style="font-size:20px;">delete</span><span class="sm:hidden text-xs font-bold">Supprimer</span></button>`;
+
+   row.innerHTML = `
+             <div class="col-span-2 sm:flex-1 sm:min-w-[120px]">
+               <input type="text" class="tier-name w-full p-3.5 text-[13px] sm:text-[14px] font-semibold bg-gray-50 sm:bg-white border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all placeholder-gray-400" placeholder="Ex: VIP" value="${isFirst ? "Standard" : ""}" required>
+             </div>
+             <div class="w-full sm:w-[90px] sm:flex-1 sm:min-w-[100px]">
+               <input type="number" class="tier-price w-full p-3.5 text-[13px] sm:text-[14px] font-semibold bg-gray-50 sm:bg-white border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all placeholder-gray-400" placeholder="Prix" required>
+             </div>
+             <div class="w-full sm:w-[80px] sm:flex-1 sm:min-w-[100px]">
+               <input type="number" class="tier-seats w-full p-3.5 text-[13px] sm:text-[14px] font-semibold bg-gray-50 sm:bg-white border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all placeholder-gray-400" placeholder="Places" required>
+             </div>
+             ${btnDelete}
+         `;
+   container.appendChild(row);
+ }
+
+ function previewImage(event) {
+   const file = event.target.files[0];
+   const container = document.getElementById("image-preview-container");
+   const img = document.getElementById("image-preview");
+
+   if (file) {
+     if (!file.type.startsWith("image/")) {
+       if (typeof btToast === "function")
+         btToast("Veuillez sélectionner une image valide.", "error");
+       event.target.value = "";
+       return;
+     }
+     const reader = new FileReader();
+     reader.onload = function (e) {
+       img.src = e.target.result;
+       uploadedImageBase64 = e.target.result;
+       container.classList.remove("hidden");
+     };
+     reader.readAsDataURL(file);
+   } else {
+     container.classList.add("hidden");
+     uploadedImageBase64 = "";
+   }
+ }
+
+ function initAvatarUpload() {
+   const avatarInput = document.getElementById("avatar-upload");
+   if (!avatarInput) return;
+
+   const updateAllAvatars = (base64) => {
+     const preview = document.getElementById("settings-avatar-preview");
+     const sbAvatar = document.getElementById("sb-avatar");
+     const moAvatar = document.getElementById("mo-avatar");
+
+     if (preview) preview.src = base64;
+     if (sbAvatar)
+       sbAvatar.innerHTML = `<img src="${base64}" class="w-full h-full rounded-full object-cover">`;
+     if (moAvatar)
+       moAvatar.innerHTML = `<img src="${base64}" class="w-full h-full rounded-full object-cover">`;
+   };
+
+   if (user && user.profile_picture)
+     updateAllAvatars(user.profile_picture);
+
+   avatarInput.addEventListener("change", async (e) => {
+     const file = e.target.files[0];
+     if (!file) return;
+
+     if (file.size > 5 * 1024 * 1024) {
+       if (typeof btToast === "function")
+         btToast("L'image est trop lourde (Max 5MB).", "error");
+       return;
+     }
+
+     if (typeof btToast === "function") btToast("Compression en cours...", "info");
+     
+     try {
+       // Compression à 500x500 max, cible 500 Ko (avatar = petite zone)
+       const base64String = await btCompressImage(file, {
+         maxWidth: 500,
+         maxHeight: 500,
+         targetBytes: 500 * 1024,
+         skipBelow: 100 * 1024,
+       });
+       
+       updateAllAvatars(base64String);
+       if (typeof btToast === "function")
+         btToast("Sauvegarde en cours...", "info");
+
+       try {
+         await btApi.put("/auth/me", { profile_picture: base64String });
+         user.profile_picture = base64String;
+         btAuth.save(btAuth.getToken(), btAuth.getRefreshToken(), user);
+         if (typeof btToast === "function")
+           btToast("Photo mise à jour !", "success");
+       } catch (err) {
+         if (typeof btToast === "function")
+           btToast("Erreur lors de la sauvegarde.", "error");
+       }
+     } catch (err) {
+       if (typeof btToast === "function")
+         btToast(err.message || "Erreur compression image", "error");
+     }
+   });
+ }
+
+ async function saveOrgSettings() {
+   const btn = document.getElementById("btn-save-settings");
+   const origText = btn.innerHTML;
+   btn.innerHTML = "Enregistrement...";
+   btn.disabled = true;
+
+   const newFullName = document
+     .getElementById("set-fullname")
+     .value.trim();
+   const newOrgName = document.getElementById("set-orgname").value.trim();
+   const newEmail = document.getElementById("set-email").value.trim();
+
+   let newOrangeMoney = document
+     .getElementById("set-orangemoney")
+     .value.trim();
+   if (newOrangeMoney && !newOrangeMoney.startsWith("+236"))
+     newOrangeMoney = "+236" + newOrangeMoney;
+
+   try {
+     await btApi.put("/auth/me", {
+       full_name: newFullName,
+       org_name: newOrgName,
+       email: newEmail,
+       orange_money: newOrangeMoney,
+     });
+
+     user.full_name = newFullName;
+     user.org_name = newOrgName;
+     user.email = newEmail;
+     user.orange_money = newOrangeMoney;
+     btAuth.save(btAuth.getToken(), btAuth.getRefreshToken(), user);
+
+     document
+       .querySelectorAll(".dyn-org-name")
+       .forEach((el) => (el.textContent = newOrgName));
+     document
+       .querySelectorAll(".dyn-user-name")
+       .forEach((el) => (el.textContent = newFullName));
+
+     const welcomeMsg = document.getElementById("welcome-msg");
+     if (welcomeMsg)
+       welcomeMsg.textContent = `Bonjour, ${newFullName.split(" ")[0]} 👋`;
+
+     if (typeof btToast === "function")
+       btToast("Paramètres mis à jour avec succès !", "success");
+   } catch (error) {
+     if (typeof btToast === "function")
+       btToast(error.message || "Erreur de sauvegarde", "error");
+   } finally {
+     btn.innerHTML = origText;
+     validateOrgSettingsForm();
+   }
+ }
+
+ async function updateOrgPin() {
+     const btn = document.getElementById("btn-save-pin");
+     const newPin = document.getElementById("set-pin").value.trim();
+ 
+     if (newPin.length !== 6 || !/^\d{6}$/.test(newPin)) return;
+ 
+     const oldPin = prompt("Pour des raisons de sécurité, saisissez votre PIN actuel :");
+     if (oldPin === null) return;
+     if (oldPin.length !== 6 || !/^\d{6}$/.test(oldPin)) {
+         if (typeof btToast === "function") btToast("Ancien PIN invalide", "error");
+         return;
+     }
+ 
+     btn.disabled = true;
+     btn.innerHTML = "Mise à jour...";
+     try {
+         await btApi.put("/auth/pin", { old_pin: oldPin, new_pin: newPin });
+         if (typeof btToast === "function")
+             btToast("Code PIN modifié avec succès !", "success");
+         document.getElementById("set-pin").value = "";
+         validateOrgPinForm();
+     } catch (e) {
+         if (typeof btToast === "function")
+             btToast(e.message || "Erreur lors de la modification du PIN", "error");
+         validateOrgPinForm();
+     }
+ }
+
+ async function loadOrganizerStats() {
+   try {
+     // 1. On s'assure d'avoir l'historique des retraits pour déduire le solde disponible
+     if (!window.myPayouts || window.myPayouts.length === 0) {
+         window.myPayouts = await btApi.get("/organizer/payouts");
+     }
+ 
+     const stats = await btApi.get("/organizer/stats");
+     window.lastOrganizerStats = stats;
+     
+     // 2. Injection des données de base
+     if (document.getElementById("s-sold"))
+       document.getElementById("s-sold").textContent = stats.total_sold || 0;
+     if (document.getElementById("s-events"))
+       document.getElementById("s-events").textContent = stats.total_events || 0;
+     if (document.getElementById("s-rev"))
+       document.getElementById("s-rev").textContent = (stats.total_revenue || 0).toLocaleString("fr-FR") + " FCFA";
+ 
+     // 3. CALCUL DU SOLDE DISPONIBLE RÉELEMENT RETIRABLE
+     const totalDeductions = (window.myPayouts || []).reduce((sum, p) => {
+         // Seuls les retraits "paye" ou "en_attente" bloquent/consomment la cagnotte
+         if (p.status === "en_attente" || p.status === "paye") {
+             return sum + p.amount;
+         }
+         return sum;
+     }, 0);
+     
+     const soldeDisponible = (stats.total_revenue || 0) - totalDeductions;
+     
+     if (document.getElementById("s-available")) {
+         document.getElementById("s-available").textContent = Math.max(0, soldeDisponible).toLocaleString("fr-FR") + " FCFA";
+     }
+ 
+     // 4. Affichage de l'activité récente (Reste inchangé)
+     const eventsList = document.getElementById("events-list");
+     if (eventsList && stats.events) {
+       if (stats.events.length === 0) {
+         eventsList.innerHTML = '<p class="text-gray-500 text-[13px] md:text-[14px] py-4 text-center border border-gray-100 rounded-xl bg-gray-50/50">Aucune activité récente.</p>';
+       } else {
+         eventsList.innerHTML = [...stats.events]
+           .sort((a, b) => {
+             if (!a.event_date) return 1;
+             if (!b.event_date) return -1;
+             return new Date(a.event_date) - new Date(b.event_date);
+           })
+           .slice(0, 5)
+           .map(e => `
+                 <div class="bg-gray-50/50 rounded-2xl p-3 sm:p-4 flex items-center justify-between border border-gray-100 hover:border-gray-200 transition-colors">
+                     <div class="min-w-0 pr-2 sm:pr-4">
+                         <p class="font-bold text-[13px] sm:text-[15px] text-gray-900 truncate">${_btEscapeHtml(e.title)}</p>
+                         <p class="text-[11px] sm:text-[13px] font-medium text-gray-500 mt-0.5 truncate">${new Date(e.event_date).toLocaleDateString("fr-FR", { weekday: "short", year: "numeric", month: "short", day: "numeric" })}</p>
+                     </div>
+                     <div class="flex-shrink-0 bg-white px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl border border-gray-100 shadow-sm text-right">
+                         <p class="text-[9px] sm:text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-0.5">Vendus</p>
+                         <p class="font-black text-[12px] sm:text-[15px] text-gray-900 leading-none">${e.seats_sold || 0} <span class="text-gray-400 font-bold text-[10px] sm:text-[13px]">/ ${e.total_seats}</span></p>
+                         <div class="w-full h-px bg-gray-100 my-1.5"></div>
+                         <p class="text-[9px] sm:text-[10px] font-bold text-green-500 uppercase tracking-widest mb-0.5">Cagnotte</p>
+                         <p class="font-black text-[12px] sm:text Caps][14px] text-green-600 leading-none">${(e.cagnotte || 0).toLocaleString("fr-FR")} F</p>
+                     </div>
+                 </div>
+               `).join("");
+       }
+     }
+ 
+     // 5. Affichage de la liste complète des événements (Reste inchangé)
+     const allEventsList = document.getElementById("all-events-list");
+     if (allEventsList && stats.events) {
+       if (stats.events.length === 0) {
+         allEventsList.innerHTML = '<p class="col-span-full text-gray-500 text-center py-10">Vous n\'avez publié aucun événement.</p>';
+       } else {
+         allEventsList.innerHTML = [...stats.events]
+           .sort((a, b) => {
+             // Plus récent (event_date proche/future) → plus ancien.
+             // Events sans date à la fin.
+             if (!a.event_date) return 1;
+             if (!b.event_date) return -1;
+             return new Date(b.event_date) - new Date(a.event_date);
+           })
+           .map(e => `
+             <div class="bg-white rounded-[24px] md:rounded-[32px] overflow-hidden border border-gray-100 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col group cursor-pointer">
+                 <div class="h-40 md:h-48 bg-gray-100 relative overflow-hidden shrink-0">
+                     ${e.cover_image_url ? `<img src="${_btEscapeHtml(e.cover_image_url)}" class="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-700">` : '<div class="w-full h-full bg-primary/5 flex items-center justify-center text-primary/40"><span class="material-symbols-outlined text-4xl">image</span></div>'}
+                     <div class="absolute top-3 right-3 bg-white/95 backdrop-blur-md text-[12px] md:text-[13px] font-black px-3 py-1.5 rounded-xl text-primary shadow-sm z-10 group-hover:bg-primary group-hover:text-white transition-colors duration-300">
+                         ${e.price.toLocaleString("fr-FR")} F
+                     </div>
+                 </div>
+                 <div class="p-5 md:p-6 flex-1 flex flex-col justify-between">
+                     <div>
+                         <h3 class="font-extrabold font-headline text-base md:text-lg text-gray-900 line-clamp-1 group-hover:text-primary transition-colors duration-300">${_btEscapeHtml(e.title)}</h3>
+                         <div class="mt-2 mb-4 space-y-1.5">
+                             <p class="text-[12px] md:text-[13px] font-medium text-gray-500 flex items-center gap-1.5">
+                                 <span class="material-symbols-outlined text-primary text-[16px] shrink-0">calendar_month</span>
+                                 <span class="truncate">${e.event_date ? new Date(e.event_date).toLocaleDateString("fr-FR", {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}).replace(":", "h") : "Date à définir"}</span>
+                             </p>
+                             <p class="text-[12px] md:text-[13px] font-medium text-gray-500 flex items-center gap-1.5">
+                                 <span class="material-symbols-outlined text-primary text-[16px] shrink-0">location_on</span>
+                                 <span class="truncate">${_btEscapeHtml(e.location || "Lieu à définir")}</span>
+                             </p>
+                         </div>
+                     </div>
+                     <div class="pt-4 border-t border-gray-100 flex justify-between items-center mb-4">
+                         <div>
+                             <p class="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-0.5">Vendus</p>
+                             <p class="font-black text-lg md:text-xl text-gray-900">${e.seats_sold || 0} <span class="text-gray-400 text-xs font-bold">/ ${e.total_seats}</span></p>
+                         </div>
+                         <div class="text-right bg-green-50 px-3 py-2 rounded-xl border border-green-100">
+                             <p class="text-[10px] font-bold text-green-600 uppercase tracking-widest mb-0.5">Cagnotte</p>
+                             <p class="font-black text-lg md:text-xl text-green-700">${(e.cagnotte || 0).toLocaleString("fr-FR")} F</p>
+                         </div>
+                     </div>
+                     <button data-event-id="${e.id || 0}" data-event-title="${_btEscapeHtml(e.title)}" data-event-cagnotte="${e.cagnotte || 0}" data-on-click="ouvrirGestionEvenementBtn(this)" class="w-full bg-gray-50 text-gray-700 group-hover:bg-primary group-hover:text-white px-4 py-3 rounded-xl font-bold text-[13px] transition-all duration-300 active:scale-95">
+                         Gérer l'événement
+                     </button>
+                 </div>
+             </div>
+         `).join("");
+       }
+     }
+   } catch (error) {
+     console.error("Erreur stats:", error);
+   }
+ }
+
+ // --- FONCTION POUR AJOUTER UNE LIGNE DE BILLET (VIP, VVIP, etc.) ---
+ // --- 1. FONCTION POUR CRÉER UNE LIGNE DE BILLET ---
+ function addTierRow(isDefault = false) {
+   const container = document.getElementById("tiers-container");
+   if (!container) return;
+
+   const row = document.createElement("div");
+   // Design fidèle à ton dashboard : gris clair, arrondi, avec animation
+   row.className =
+     "tier-row flex flex-wrap md:flex-nowrap gap-4 p-4 bg-gray-50 rounded-2xl border border-gray-100 mb-3 animate-in fade-in slide-in-from-top-2 duration-300";
+
+   row.innerHTML = `
+     <div class="flex-1 min-w-[140px]">
+       <label class="block text-[10px] font-black uppercase text-gray-400 mb-1 tracking-widest">Catégorie</label>
+       <input type="text" class="tier-name w-full bg-white border-none rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 outline-none shadow-sm" 
+              placeholder="ex: VIP" value="${isDefault ? "Standard" : ""}" ${isDefault ? "readonly" : ""}>
+     </div>
+
+     <div class="w-full md:w-32">
+       <label class="block text-[10px] font-black uppercase text-gray-400 mb-1 tracking-widest">Prix (FCFA)</label>
+       <input type="number" class="tier-price w-full bg-white border-none rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 outline-none shadow-sm" 
+              placeholder="0">
+     </div>
+
+     <div class="w-full md:w-32">
+       <label class="block text-[10px] font-black uppercase text-gray-400 mb-1 tracking-widest">Places</label>
+       <input type="number" class="tier-seats w-full bg-white border-none rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 outline-none shadow-sm" 
+              placeholder="100">
+     </div>
+
+     ${
+       !isDefault
+         ? `
+     <button type="button" data-on-click="removeParent(this)" class="self-end p-2.5 text-red-400 hover:bg-red-50 hover:text-red-600 rounded-xl transition-all shadow-sm bg-white">
+       <span class="material-symbols-outlined text-xl">delete</span>
+     </button>
+     `
+         : '<div class="w-10 md:block hidden"></div>'
+     }
+   `;
+
+   container.appendChild(row);
+ }
+
+ // --- 2. INITIALISATION AU CHARGEMENT ---
+ document.addEventListener("DOMContentLoaded", () => {
+   const container = document.getElementById("tiers-container");
+   if (container && container.children.length === 0) {
+     addTierRow(true); // 'true' signifie que c'est le billet par défaut
+   }
+ });
+
+ // --- FONCTION DE SOUMISSION D'ÉVÉNEMENT (100% SÉCURISÉE) ---
+ async function submitEvent(event) {
+   // Optionnel : empêche la page de se rafraîchir si on soumet via la touche Entrée
+   if (event && event.preventDefault) event.preventDefault();
+
+   // 1. SÉCURITÉ SUR LE BOUTON
+   const btn =
+     document.getElementById("btn-submit-event") ||
+     document.getElementById("btn-create") ||
+     document.querySelector("form button[type='submit']");
+
+   let origText = "Enregistrer";
+
+   if (btn) {
+     origText = btn.innerHTML;
+     btn.innerHTML = "Publication en cours...";
+     btn.classList.add("opacity-70", "cursor-not-allowed");
+   }
+
+   try {
+     let categories = [];
+     let totalSeats = 0;
+     let basePrice = null;
+
+     // 2. Récupération sécurisée des billets
+     const tierRows = document.querySelectorAll(
+       "#tiers-container .tier-row",
+     );
+     if (tierRows.length > 0) {
+       tierRows.forEach((row) => {
+         const nameInput = row.querySelector(".tier-name");
+         const priceInput = row.querySelector(".tier-price");
+         const seatsInput = row.querySelector(".tier-seats");
+
+         const name = nameInput ? nameInput.value.trim() : "";
+         const price = priceInput ? parseFloat(priceInput.value) : 0;
+         const seats = seatsInput ? parseInt(seatsInput.value) : 0;
+
+         if (name && !isNaN(price) && !isNaN(seats)) {
+           categories.push({ name, price, seats });
+           totalSeats += seats;
+           if (basePrice === null || price < basePrice) basePrice = price;
+         }
+       });
+       if (basePrice === null) basePrice = 0;  // aucune tier valide
+     }
+
+     // 3. Récupération sécurisée des champs de base
+     const descInput = document.getElementById("event-desc-input");
+     const catInput =
+       document.getElementById("ev-category") ||
+       document.getElementById("event-category-input");
+     const titleInput =
+       document.getElementById("ev-title") ||
+       document.getElementById("event-title-input");
+     const dateInput =
+       document.getElementById("ev-date") ||
+       document.getElementById("event-date-input");
+     const locInput =
+       document.getElementById("ev-location") ||
+       document.getElementById("event-location-input");
+
+     // APRÈS
+     const rawDate = dateInput ? dateInput.value : "";
+     if (!rawDate) {
+       btToast("Veuillez choisir une date pour l'événement", "error");
+       if (btn) { btn.innerHTML = origText; btn.classList.remove("opacity-70", "cursor-not-allowed"); }
+       return;
+     }
+     const eventDateISO = new Date(rawDate).toISOString();
+     
+     const payload = {
+       title: titleInput ? titleInput.value.trim() : "",
+       category: catInput ? catInput.value : "Concert",
+       event_date: eventDateISO,
+       location: locInput ? locInput.value.trim() : "",
+       cover_image_url:
+         typeof uploadedImageBase64 !== "undefined" && uploadedImageBase64
+           ? uploadedImageBase64
+           : null,
+       total_seats: totalSeats,
+       price: basePrice,
+       ticket_tiers: categories,
+       description: descInput ? descInput.value.trim() : "",
+     };
+
+     // 4. Envoi au serveur Python
+     await btApi.post("/events", payload);
+
+     if (typeof btToast === "function")
+       btToast("Événement mis en vente avec succès !", "success");
+
+     // 5. Nettoyage de l'interface en toute sécurité
+     const form =
+       document.querySelector("#sec-create form") ||
+       document.querySelector("form");
+     if (form) form.reset();
+
+     const tiersContainer = document.getElementById("tiers-container");
+     if (tiersContainer) tiersContainer.innerHTML = "";
+
+     if (typeof addTierRow === "function") addTierRow(true);
+
+     const previewContainer = document.getElementById(
+       "image-preview-container",
+     );
+     if (previewContainer) previewContainer.classList.add("hidden");
+
+     if (typeof uploadedImageBase64 !== "undefined")
+       uploadedImageBase64 = "";
+
+     // 6. Mise à jour des stats et retour à l'accueil
+     if (typeof loadOrganizerStats === "function")
+       await loadOrganizerStats();
+     if (typeof showSection === "function") showSection("events");
+   } catch (error) {
+     console.error("Erreur de soumission :", error);
+     if (typeof btToast === "function")
+       btToast(error.message || "Erreur lors de la création", "error");
+   } finally {
+     // 7. On rend toujours son état normal au bouton, quoiqu'il arrive
+     if (btn) {
+       btn.innerHTML = origText;
+       btn.classList.remove("opacity-70", "cursor-not-allowed");
+     }
+   }
+ }
+ // 1. Charger la liste des événements dans le menu déroulant
+ async function loadEventsForAgents() {
+   const select = document.getElementById("ag-event");
+   try {
+     const stats = await btApi.get("/organizer/stats");
+     if (stats.events && stats.events.length > 0) {
+       select.innerHTML =
+         '<option value="">Sélectionnez un événement...</option>' +
+         stats.events
+           .map((e) => `<option value="${e.id}">${_btEscapeHtml(e.title)}</option>`)
+           .join("");
+     } else {
+       select.innerHTML =
+         '<option value="">Aucun événement disponible</option>';
+     }
+   } catch (e) {
+     select.innerHTML = '<option value="">Erreur de chargement</option>';
+   }
+ }
+
+ // 2. Charger l'historique des agents
+ async function loadAgents() {
+   const container = document.getElementById("agents-list");
+   try {
+     const agents = await btApi.get("/organizer/agents");
+     if (agents.length === 0) {
+       container.innerHTML = `<div class="text-center py-10 bg-gray-50 rounded-2xl border border-dashed border-gray-200"><span class="material-symbols-outlined text-4xl text-gray-300 mb-2">person_off</span><p class="text-gray-500 font-medium text-sm">Aucun agent créé pour le moment.</p></div>`;
+       return;
+     }
+
+     container.innerHTML = agents
+       .map(
+         (a) => `
+       <div class="bg-gray-50 rounded-2xl p-4 flex items-center justify-between border border-gray-100 hover:border-primary/20 transition-all">
+           <div class="flex items-center gap-4">
+               <div class="w-10 h-10 bg-primary/10 text-primary rounded-full flex items-center justify-center font-bold">
+                   ${_btEscapeHtml((a.full_name || "?").charAt(0).toUpperCase())}
+               </div>
+               <div>
+                   <p class="font-bold text-gray-900 text-sm">${_btEscapeHtml(a.full_name)}</p>
+                   <p class="text-xs text-gray-500 flex items-center gap-1 mt-0.5"><span class="material-symbols-outlined text-[14px]">phone_iphone</span> ${_btEscapeHtml(a.phone_number)}</p>
+                   <p class="text-[10px] font-bold text-primary mt-1 px-2 py-0.5 bg-primary/10 rounded-full inline-block truncate max-w-[150px] sm:max-w-[200px]">🎟️ ${_btEscapeHtml(a.event_name)}</p>
+               </div>
+           </div>
+           <button data-on-click="deleteAgent(${Number(a.id) || 0})" class="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors shrink-0">
+               <span class="material-symbols-outlined">delete</span>
+           </button>
+       </div>
+   `,
+       )
+       .join("");
+   } catch (error) {
+     container.innerHTML = `<p class="text-red-500 text-center text-sm py-4">Erreur de chargement.</p>`;
+   }
+ }
+
+ // 3. Soumettre le formulaire
+ async function submitAgent() {
+   const btn = document.getElementById("btn-agent");
+   const origText = btn.innerHTML;
+   btn.innerHTML = "Création...";
+   btn.disabled = true;
+
+   let phone = document.getElementById("ag-phone").value.trim();
+   if (!phone.startsWith("+236")) phone = "+236" + phone;
+
+   const payload = {
+     full_name: document.getElementById("ag-name").value.trim(),
+     phone_number: phone,
+     pin_code: document.getElementById("ag-pin").value.trim(),
+     event_id: parseInt(document.getElementById("ag-event").value),
+   };
+
+   try {
+     const response = await btApi.post("/organizer/create-agent", payload);
+     if (typeof btToast === "function") {
+       if (response.reactivated) {
+         btToast("✓ " + response.message, "success");
+       } else {
+         btToast("Agent assigné avec succès !", "success");
+       }
+     }
+     document.getElementById("form-agent").reset();
+     loadAgents(); // On rafraîchit la liste direct !
+   } catch (error) {
+     let msgErreur = error.message;
+     if (msgErreur === "[object Object]")
+       msgErreur = "Veuillez sélectionner un événement valide.";
+     if (typeof btToast === "function") btToast(msgErreur, "error");
+   } finally {
+     btn.innerHTML = origText;
+     btn.disabled = false;
+   }
+ }
+
+ // 4. Supprimer un agent
+ async function deleteAgent(id) {
+   if (!confirm("Voulez-vous vraiment révoquer l'accès de cet agent ?"))
+     return;
+   try {
+     await btApi.delete("/organizer/agents/" + id);
+     if (typeof btToast === "function")
+       btToast("Agent supprimé", "success");
+     loadAgents(); // Rafraîchit la liste
+   } catch (error) {
+     if (typeof btToast === "function")
+       btToast("Erreur lors de la suppression", "error");
+   }
+ }
+
+ // --- FONCTION POUR AFFICHER LA MODALE DE GESTION ---
+ let myPayouts = []; // Stocke l'historique globalement
+ 
+ // À appeler au démarrage (ajoute cette ligne dans ton document.addEventListener('DOMContentLoaded', ...))
+ // setTimeout(() => loadPayoutHistory(), 1000);
+ 
+ async function loadPayoutHistory() {
+     try {
+         myPayouts = await btApi.get("/organizer/payouts");
+         const list = document.getElementById("payout-history-list");
+         if (!list) return;
+ 
+         if (myPayouts.length === 0) {
+             list.innerHTML = '<tr><td colspan="4" class="text-center p-6 text-gray-400 font-medium">Aucune demande de retrait effectuée.</td></tr>';
+             return;
+         }
+ 
+         list.innerHTML = myPayouts.map(p => {
+             const date = new Date(p.created_at).toLocaleDateString("fr-FR", { day: '2-digit', month: 'short', year: 'numeric' });
+             let badge = "";
+             if (p.status === "paye") badge = '<span class="bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1 w-max"><span class="material-symbols-outlined text-[14px]">check_circle</span> Payé</span>';
+             else if (p.status === "en_attente") badge = '<span class="bg-orange-100 text-orange-700 px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1 w-max"><span class="material-symbols-outlined text-[14px]">hourglass_empty</span> En attente</span>';
+             else badge = `<span class="bg-red-100 text-red-700 px-3 py-1 rounded-full text-xs font-bold">${p.status}</span>`;
+ 
+             return `
+                 <tr class="border-b border-gray-50 hover:bg-gray-50/50 transition-colors">
+                     <td class="p-4 text-sm text-gray-500 font-medium">${date}</td>
+                     <td class="p-4 text-sm text-gray-900 font-bold">${_btEscapeHtml(p.event_title)}</td>
+                     <td class="p-4 text-sm text-green-600 font-black">${p.amount.toLocaleString("fr-FR")} FCFA</td>
+                     <td class="p-4">${badge}</td>
+                 </tr>
+             `;
+         }).join('');
+     } catch (e) { console.error("Erreur historique:", e); }
+ }
+ 
+ function ouvrirGestionEvenement(eventId, eventTitle, cagnotte) {
+     window._orgGestion = { eventId: eventId, cagnotte: cagnotte, eventTitle: eventTitle };
+     const cagnotteFormatee = cagnotte.toLocaleString("fr-FR") + " FCFA";
+     const eventData = window.lastOrganizerStats?.events?.find(e => e.id === eventId);
+     const eventDate = eventData?.event_date ? new Date(eventData.event_date) : null;
+     const now = new Date();
+     // const eventTermine = eventDate && eventDate < now;
+     const eventTermine = true;
+     const isZero = cagnotte <= 0;
+     
+     // Vérifier si une demande est déjà en cours dans l'historique
+     const requeteExistante = myPayouts.find(p => p.event_id === eventId);
+ 
+     let btnPaiementClass, btnPaiementDisabled, btnPaiementMessage, onClickAction;
+     let iconBtn = "payments";
+ 
+     // LOGIQUE DU BOUTON (Les 4 états possibles)
+     if (requeteExistante) {
+         if (requeteExistante.status === "paye") {
+             btnPaiementClass = "bg-green-100 text-green-700 cursor-not-allowed border border-green-200";
+             btnPaiementDisabled = "disabled";
+             btnPaiementMessage = "Paiement déjà effectué";
+             iconBtn = "check_circle";
+             onClickAction = "return false";
+         } else {
+             btnPaiementClass = "bg-orange-100 text-orange-700 cursor-not-allowed border border-orange-200";
+             btnPaiementDisabled = "disabled";
+             btnPaiementMessage = "En attente de paiement";
+             iconBtn = "hourglass_empty";
+             onClickAction = "return false";
+         }
+     } else if (isZero) {
+         btnPaiementClass = "bg-gray-300 text-gray-500 cursor-not-allowed";
+         btnPaiementDisabled = "disabled";
+         btnPaiementMessage = "Aucune cagnotte disponible";
+         onClickAction = "return false";
+     } else if (!eventTermine) {
+         btnPaiementClass = "bg-amber-100 text-amber-700 cursor-not-allowed border border-amber-200";
+         btnPaiementDisabled = "disabled";
+         btnPaiementMessage = "Disponible après l'événement";
+         iconBtn = "schedule";
+         onClickAction = "return false";
+     } else {
+         btnPaiementClass = "bg-gray-900 text-white hover:bg-gray-800 active:scale-95 shadow-md";
+         btnPaiementDisabled = "";
+         btnPaiementMessage = "Demander mon paiement";
+         onClickAction = "ouvrirModalPaiementCtx()";
+     }
+ 
+     const peutAnnuler = !eventTermine;
+     const dateInfo = eventDate ? `<p class="text-xs text-gray-500 mt-2">📅 ${eventTermine ? 'Terminé le' : 'Prévu le'} ${eventDate.toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' })}</p>` : '';
+ 
+     const modalContent = `
+       <div class="text-center p-2">
+         <div class="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4 text-primary">
+           <span class="material-symbols-outlined text-3xl" style="font-variation-settings: 'FILL' 1">account_balance_wallet</span>
+         </div>
+         <h3 class="text-xl font-black font-headline text-gray-900 mb-1">${_btEscapeHtml(eventTitle)}</h3>
+         <p class="text-sm text-gray-500 font-medium">Gestion financière</p>
+         ${dateInfo}
+ 
+         <div class="bg-green-50 p-6 rounded-3xl border border-green-100 my-6 relative overflow-hidden">
+           <p class="text-[10px] font-bold text-green-600 uppercase tracking-widest mb-1 relative z-10">Cagnotte NETTE disponible</p>
+           <p class="text-3xl font-black text-green-700 relative z-10">${cagnotteFormatee}</p>
+           ${!eventTermine && !isZero ? '<p class="text-xs text-amber-600 mt-2 font-medium relative z-10">⏳ Retrait possible après l\'événement</p>' : ''}
+         </div>
+ 
+         <button data-on-click="${onClickAction}" ${btnPaiementDisabled}
+           class="w-full py-4 rounded-xl font-bold transition-all flex items-center justify-center gap-2 mb-4 ${btnPaiementClass}">
+           <span class="material-symbols-outlined text-[20px]">${iconBtn}</span>
+           ${btnPaiementMessage}
+         </button>
+         
+         <button data-on-click="ouvrirPartageEvenement(${Number(eventId) || 0})" class="w-full py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 bg-blue-50 text-blue-700 hover:bg-blue-100 active:scale-95 border border-blue-100 mb-3">
+           <span class="material-symbols-outlined text-[20px]">share</span>
+           Partager l'événement
+         </button>
+         
+         ${peutAnnuler ? `
+           <button data-on-click="ouvrirModalAnnulationCtx()" class="w-full py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 bg-red-50 text-red-600 hover:bg-red-100 active:scale-95 border border-red-100">
+             <span class="material-symbols-outlined text-[20px]">cancel</span>
+             Annuler l'événement
+           </button>
+         ` : `
+           <div class="w-full py-3 px-4 rounded-xl bg-gray-50 text-gray-500 text-center text-sm border border-gray-100">
+             <span class="material-symbols-outlined text-[16px] align-middle">info</span> Cet événement est terminé
+           </div>
+         `}
+       </div>
+     `;
+ 
+     const modal = document.createElement('div');
+     modal.className = 'fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4';
+     modal.innerHTML = `
+       <div class="bg-white rounded-3xl max-w-md w-full p-6 max-h-[90vh] overflow-y-auto relative">
+         <button data-on-click="closeClosest(this, '.fixed')" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600">
+           <span class="material-symbols-outlined">close</span>
+         </button>
+         ${modalContent}
+       </div>
+     `;
+     document.body.appendChild(modal);
+     window.currentPayoutModal = modal;
+ }
+ 
+ // 🆕 LA NOUVELLE MODALE : Détails du paiement + Numéro
+ function ouvrirModalPaiement(eventId, cagnotteNet, eventTitle) {
+     if (window.currentPayoutModal) window.currentPayoutModal.remove();
+ 
+     const eventData = window.lastOrganizerStats?.events?.find(e => e.id === eventId);
+     const brut = eventData ? eventData.revenue : 0;
+     const frais = brut - cagnotteNet;
+     const phone = user.orange_money || ""; // Préremplir avec son profil
+ 
+     const modalContent = `
+         <div class="text-left p-2">
+             <h3 class="text-xl font-black font-headline text-gray-900 mb-1">Détails du retrait</h3>
+             <p class="text-sm text-gray-500 font-medium mb-5 truncate">${_btEscapeHtml(eventTitle)}</p>
+ 
+             <div class="bg-gray-50 rounded-2xl p-4 border border-gray-100 mb-6 space-y-3">
+                 <div class="flex justify-between text-sm text-gray-600">
+                     <span>Recette brute des ventes</span>
+                     <span class="font-bold">${brut.toLocaleString("fr-FR")} FCFA</span>
+                 </div>
+                 <div class="flex justify-between text-sm text-red-500">
+                     <span>Frais GoEvent (${_btPct("organizer_pct", 7)}%)</span>
+                     <span class="font-bold">- ${frais.toLocaleString("fr-FR")} FCFA</span>
+                 </div>
+                 <div class="w-full h-px bg-gray-200 my-2"></div>
+                 <div class="flex justify-between text-lg text-green-700 font-black">
+                     <span>Net à vous transférer</span>
+                     <span>${cagnotteNet.toLocaleString("fr-FR")} FCFA</span>
+                 </div>
+             </div>
+ 
+             <div class="mb-6">
+                 <label class="block text-sm font-bold text-gray-700 mb-2">Numéro de réception (Orange Money) <span class="text-red-500">*</span></label>
+                 <div class="relative">
+                     <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-orange-500"><span class="material-symbols-outlined">phone_iphone</span></span>
+                     <input type="text" id="payout-phone" value="${_btEscapeHtml(phone)}" placeholder="+236..." class="w-full bg-white border border-gray-300 rounded-xl pl-10 pr-4 py-3.5 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 outline-none transition-all font-semibold text-gray-900 text-lg">
+                 </div>
+                 <p class="text-xs text-gray-400 mt-2">L'argent sera transféré sur ce compte. Veuillez revérifier le numéro.</p>
+             </div>
+ 
+             <button id="btn-confirm-payout" data-on-click="confirmerPaiement(${Number(eventId) || 0}, ${Number(cagnotteNet) || 0})" class="w-full py-4 rounded-xl font-bold transition-all flex items-center justify-center gap-2 bg-primary text-white hover:bg-primary-container active:scale-95 shadow-md">
+                 <span class="material-symbols-outlined text-[20px]">send</span>
+                 Confirmer la demande
+             </button>
+         </div>
+     `;
+ 
+     const modal = document.createElement('div');
+     modal.className = 'fixed inset-0 bg-black/50 backdrop-blur-sm z-[60] flex items-center justify-center p-4';
+     modal.innerHTML = `
+       <div class="bg-white rounded-3xl max-w-md w-full p-6 max-h-[90vh] overflow-y-auto relative shadow-2xl">
+         <button data-on-click="closeClosest(this, '.fixed')" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600">
+           <span class="material-symbols-outlined">close</span>
+         </button>
+         ${modalContent}
+       </div>
+     `;
+     document.body.appendChild(modal);
+     window.currentPayoutRequestModal = modal;
+ }
+ 
+ // 🆕 L'ENVOI FINAL AU SERVEUR
+ async function confirmerPaiement(eventId, cagnotte) {
+     const phone = document.getElementById("payout-phone").value.trim();
+     if(!phone || phone.length < 8) {
+         if (typeof btToast === "function") btToast("Veuillez saisir un numéro Orange Money valide", "error");
+         return;
+     }
+ 
+     const btn = document.getElementById("btn-confirm-payout");
+     const origText = btn.innerHTML;
+     btn.innerHTML = `<span class="material-symbols-outlined animate-spin text-[20px]">autorenew</span> Envoi...`;
+     btn.disabled = true;
+ 
+     try {
+         await btApi.post("/organizer/payout-request", {
+             event_id: eventId,
+             amount: cagnotte,
+             phone_number: phone
+         });
+     
+         if (typeof btToast === "function") btToast("Demande envoyée avec succès !", "success");
+     
+         if (window.currentPayoutRequestModal) window.currentPayoutRequestModal.remove();
+     
+         // Mettre à jour le profil local (pour lui éviter de retaper la prochaine fois)
+         user.orange_money = phone;
+         btAuth.save(btAuth.getToken(), btAuth.getRefreshToken(), user);
+ 
+         // On rafraîchit l'historique et les événements !
+         await loadPayoutHistory();
+         await loadOrganizerStats();
+         
+     } catch (error) {
+         if (typeof btToast === "function") btToast(error.message || "Erreur de traitement", "error");
+     } finally {
+         btn.innerHTML = origText;
+         btn.disabled = false;
+     }
+ }
+ 
+ function ouvrirModalAnnulation(eventId, eventTitle) {
+   // Fermer la modale de gestion financière
+   if (window.currentPayoutModal) window.currentPayoutModal.remove();
+
+   const modalContent = `
+         <div class="text-left p-2">
+             <div class="flex items-center gap-3 mb-4">
+                 <div class="w-12 h-12 bg-red-100 rounded-full flex items-center justify-center text-red-600 shrink-0">
+                     <span class="material-symbols-outlined text-2xl" style="font-variation-settings: 'FILL' 1">warning</span>
+                 </div>
+                 <div>
+                     <h3 class="text-xl font-black font-headline text-gray-900">Annuler l'événement</h3>
+                     <p class="text-xs font-bold text-gray-500">${_btEscapeHtml(eventTitle)}</p>
+                 </div>
+             </div>
+             
+             <div class="bg-orange-50 p-4 rounded-2xl border border-orange-100 mb-6">
+                 <p class="text-xs text-orange-800 font-medium leading-relaxed">
+                     <strong>Attention :</strong> L'annulation est une action sérieuse. L'argent des acheteurs devra leur être reversé intégralement.
+                 </p>
+             </div>
+
+             <div class="mb-4">
+                 <label class="block text-sm font-bold text-gray-700 mb-2">Raisons de l'annulation <span class="text-red-500">*</span></label>
+                 <textarea id="cancel-reason" rows="5" class="w-full px-4 py-3 rounded-xl border border-gray-200 focus:ring-2 focus:ring-red-500/20 focus:border-red-500 outline-none transition-all resize-none text-sm" placeholder="Expliquez en détail pourquoi vous annulez cet événement... (100 caractères min)"></textarea>
+                 <div class="flex justify-between items-center mt-1">
+                     <p id="char-error" class="text-[11px] text-red-500 font-bold hidden">Minimum 100 caractères requis.</p>
+                     <p class="text-right text-[11px] font-bold text-gray-400 ml-auto"><span id="char-count">0</span> / 100 min</p>
+                 </div>
+             </div>
+
+             <button id="btn-submit-cancel" data-on-click="soumettreAnnulation(${Number(eventId) || 0})" disabled
+                 class="w-full mt-2 py-4 rounded-xl font-bold transition-all flex items-center justify-center gap-2 bg-red-600 text-white hover:bg-red-700 active:scale-95 shadow-md disabled:opacity-50 disabled:cursor-not-allowed">
+                 <span class="material-symbols-outlined text-[20px]">send</span>
+                 Soumettre la demande
+             </button>
+         </div>
+     `;
+
+   window.currentCancelModal = btModal(modalContent);
+
+   const textarea = document.getElementById("cancel-reason");
+   const charCount = document.getElementById("char-count");
+   const btnSubmit = document.getElementById("btn-submit-cancel");
+   const charError = document.getElementById("char-error");
+
+   textarea.addEventListener("input", function () {
+     const len = this.value.trim().length;
+     charCount.textContent = len;
+
+     if (len >= 100) {
+       charCount.parentElement.classList.replace(
+         "text-gray-400",
+         "text-green-600",
+       );
+       charCount.parentElement.classList.replace(
+         "text-red-500",
+         "text-green-600",
+       );
+       charError.classList.add("hidden");
+       btnSubmit.disabled = false;
+     } else {
+       charCount.parentElement.classList.replace(
+         "text-green-600",
+         "text-red-500",
+       );
+       charCount.parentElement.classList.replace(
+         "text-gray-400",
+         "text-red-500",
+       );
+       btnSubmit.disabled = true;
+     }
+   });
+ }
+
+ async function soumettreAnnulation(eventId) {
+   const reasonInput = document.getElementById("cancel-reason");
+   const reason = reasonInput.value.trim();
+
+   if (reason.length < 100) {
+     document.getElementById("char-error").classList.remove("hidden");
+     return;
+   }
+
+   const btn = document.getElementById("btn-submit-cancel");
+   const origText = btn.innerHTML;
+   btn.innerHTML = "Envoi en cours...";
+   btn.disabled = true;
+
+   try {
+     await btApi.post("/organizer/events/" + eventId + "/cancel-request", {
+       reason: reason,
+     });
+
+     if (window.currentCancelModal) window.currentCancelModal.remove();
+
+     // Le message de confirmation exact demandé
+     btModal(`
+             <div class="text-center p-4">
+                 <div class="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4 text-green-600 shadow-inner">
+                     <span class="material-symbols-outlined text-4xl" style="font-variation-settings: 'FILL' 1">check_circle</span>
+                 </div>
+                 <h3 class="text-xl font-black font-headline text-gray-900 mb-2">Demande soumise avec succès</h3>
+                 <p class="text-sm text-gray-600 font-medium leading-relaxed mb-6">
+                     Votre demande d'annulation est soumis, ceci sera traité dans les 48h. Notez que l'argent des achèteurs va t'être reversé dans leur compte.
+                 </p>
+                 <button data-on-click="closeClosest(this, '.bt-overlay')" class="w-full py-4 bg-gray-900 text-white rounded-xl font-bold hover:bg-gray-800 transition-all active:scale-95 shadow-md">
+                     J'ai compris
+                 </button>
+             </div>
+         `);
+   } catch (error) {
+     if (typeof btToast === "function")
+       btToast(error.message || "Erreur lors de l'envoi", "error");
+     btn.innerHTML = origText;
+     btn.disabled = false;
+   }
+ }
+ // ════════════════════════════════════════════════════════
+ // PARTAGE D'ÉVÉNEMENT
+ // ════════════════════════════════════════════════════════
+ 
+ let _shareEventData = null;
+ 
+ function buildShareLink() {
+   const slug = _shareEventData?.slug;
+   if (slug) return `https://goevent.africa/e/${slug}`;
+   return `https://goevent.africa/event_detail.html?id=${_shareEventData?.id}`;
+ }
+ 
+ function buildShareMessage() {
+   if (!_shareEventData) return "";
+   const e = _shareEventData;
+   const date = e.event_date 
+     ? new Date(e.event_date).toLocaleString("fr-FR", {
+         weekday: "long", day: "numeric", month: "long", year: "numeric",
+         hour: "2-digit", minute: "2-digit"
+       })
+     : "Date à confirmer";
+   const orga = e.organizer || e.organizer_name || "Organisateur";
+   const price = e.price 
+     ? `${e.price.toLocaleString("fr-FR")} FCFA` 
+     : "Prix à confirmer";
+   return `🎉 ${e.title}\n\n📅 ${date}\n📍 ${e.location || "Lieu à confirmer"}\n💰 À partir de ${price}\n🎤 Organisé par ${orga}\n\nRéserve ta place sur GoEvent :\n${buildShareLink()}`;
+ }
+ 
+ function ouvrirPartageEvenement(eventId) {
+   const eventData = window.lastOrganizerStats?.events?.find(e => e.id === eventId);
+   if (!eventData) {
+     if (typeof btToast === "function") btToast("Événement introuvable", "error");
+     return;
+   }
+   _shareEventData = eventData;
+   
+   // Fermer le modal de gestion s'il est ouvert
+   if (window.currentPayoutModal) {
+     window.currentPayoutModal.remove();
+     window.currentPayoutModal = null;
+   }
+   
+   document.getElementById("share-link-preview").textContent = buildShareLink();
+   document.getElementById("share-message-preview").textContent = buildShareMessage();
+   
+   const modal = document.getElementById("share-modal");
+   modal.classList.remove("hidden");
+   modal.classList.add("flex");
+ }
+ 
+ function closeShareModal() {
+   const modal = document.getElementById("share-modal");
+   modal.classList.add("hidden");
+   modal.classList.remove("flex");
+ }
+ 
+ function shareWhatsApp() {
+   const message = encodeURIComponent(buildShareMessage());
+   window.open(`https://api.whatsapp.com/send?text=${message}`, "_blank");
+ }
+ 
+ function shareFacebook() {
+   const url = encodeURIComponent(buildShareLink());
+   window.open(`https://www.facebook.com/sharer/sharer.php?u=${url}`, "_blank", "width=600,height=400");
+ }
+ 
+ async function copyShareLink() {
+   try {
+     await navigator.clipboard.writeText(buildShareLink());
+     const icon = document.getElementById("copy-icon");
+     const label = document.getElementById("copy-label");
+     if (icon) icon.textContent = "check_circle";
+     if (label) label.textContent = "Copié !";
+     setTimeout(() => {
+       if (icon) icon.textContent = "content_copy";
+       if (label) label.textContent = "Copier le lien";
+     }, 2000);
+     if (typeof btToast === "function") btToast("Lien copié !", "success");
+   } catch (err) {
+     console.error("Erreur copie:", err);
+     if (typeof btToast === "function") btToast("Impossible de copier", "error");
+   }
+ }
+ 
+ function downloadQrCode() {
+   if (!_shareEventData) return;
+   // QR généré dans le navigateur (bt-api.js) : plus d'appel à un service tiers
+   btQrReady().then(function () {
+     const a = document.createElement("a");
+     a.href = btQrDataUrl(buildShareLink(), 1024, 4);
+     const safeTitle = (_shareEventData.title || "evenement")
+       .replace(/[^a-zA-Z0-9\s-_]/g, "_").substring(0, 40);
+     a.download = `GoEvent_QR_${safeTitle}.png`;
+     document.body.appendChild(a);
+     a.click();
+     document.body.removeChild(a);
+     if (typeof btToast === "function") btToast("QR Code téléchargé !", "success");
+   }).catch(function (err) {
+     console.error("Erreur QR:", err);
+     if (typeof btToast === "function") btToast("Erreur lors de la génération du QR", "error");
+   });
+ }
+ 
+ // Fermer modale share au clic extérieur + Escape
+ document.addEventListener("DOMContentLoaded", function() {
+   const modal = document.getElementById("share-modal");
+   if (modal) {
+     modal.addEventListener("click", function(e) {
+       if (e.target.id === "share-modal") closeShareModal();
+     });
+   }
+ });
+ document.addEventListener("keydown", function(e) {
+   if (e.key === "Escape") {
+     const modal = document.getElementById("share-modal");
+     if (modal && !modal.classList.contains("hidden")) closeShareModal();
+   }
+ });
+
+ // ════════════════════════════════════════════════════════
+ // CHANTIER 17 : PROMOTION (Boost + Pack FB)
+ // ════════════════════════════════════════════════════════
+
+ // Valeurs par défaut : remplacées par les tarifs en vigueur (GET /pricing via cms.js),
+ // les mêmes que ceux facturés par l'API (core/pricing.py).
+ const BOOST_PACKAGES = {
+   "7d":  { duration: 7,  amount: 10000,  label: "7 jours" },
+   "30d": { duration: 30, amount: 35000,  label: "30 jours" },
+   "90d": { duration: 90, amount: 130000, label: "90 jours" },
+ };
+ const FB_PACK = { min: 35000, marginPct: 30 };
+ function _btPct(key, fallback) {
+   const c = window.btPricingCache && window.btPricingCache.commission;
+   return c && typeof c[key] === "number" ? String(c[key]).replace(".", ",") : fallback;
+ }
+ function _applyPromoPricing(p) {
+   if (!p) return;
+   Object.keys(BOOST_PACKAGES).forEach((code) => {
+     if (p.boost && p.boost[code]) BOOST_PACKAGES[code].amount = p.boost[code].amount;
+   });
+   if (p.fb_pack) { FB_PACK.min = p.fb_pack.min_budget; FB_PACK.marginPct = p.fb_pack.margin_pct; }
+   // Coût par jour et économie vs 7 jours, recalculés depuis les tarifs
+   const base = BOOST_PACKAGES["7d"].amount / BOOST_PACKAGES["7d"].duration;
+   document.querySelectorAll("[data-boost-perday]").forEach((el) => {
+     const pk = BOOST_PACKAGES[el.getAttribute("data-boost-perday")];
+     const perDay = pk.amount / pk.duration;
+     const saving = Math.round((1 - perDay / base) * 100);
+     el.textContent = "≈ " + Math.round(perDay).toLocaleString("fr-FR") + " / jour" + (saving >= 5 ? " (-" + saving + "%)" : "");
+   });
+   const input = document.getElementById("fbpack-budget");
+   if (input) input.min = String(FB_PACK.min);
+ }
+ if (typeof window.btPricing === "function") window.btPricing().then(_applyPromoPricing);
+ else document.addEventListener("DOMContentLoaded", () => { if (window.btPricing) window.btPricing().then(_applyPromoPricing); });
+
+ let _selectedBoostPkg = null;
+ let _myBoosts = [];
+ let _myFbPacks = [];
+ 
+ // Bascule entre les 4 vues : menu / boost / fbpack / promo
+ function showPromoView(view) {
+   const menu = document.getElementById("promo-menu");
+   const viewBoost = document.getElementById("promo-view-boost");
+   const viewFbPack = document.getElementById("promo-view-fbpack");
+   const viewPromo = document.getElementById("promo-view-promo");
+
+   // Cartes "Mes campagnes en cours" et "Historique" : on les masque dans les sous-vues
+   const activeBlock = document.getElementById("promo-active-list")?.closest(".bg-white");
+   const historyBlock = document.getElementById("promo-history-list")?.closest(".bg-white");
+
+   const allViews = [viewBoost, viewFbPack, viewPromo];
+
+   if (view === "menu") {
+     menu.classList.remove("hidden");
+     allViews.forEach(v => v && v.classList.add("hidden"));
+     if (activeBlock) activeBlock.classList.remove("hidden");
+     if (historyBlock) historyBlock.classList.remove("hidden");
+   } else if (view === "boost") {
+     menu.classList.add("hidden");
+     allViews.forEach(v => v && v.classList.add("hidden"));
+     if (viewBoost) viewBoost.classList.remove("hidden");
+     if (activeBlock) activeBlock.classList.add("hidden");
+     if (historyBlock) historyBlock.classList.add("hidden");
+     populateEventSelects();
+     prefilOrangeMoneyFields();
+   } else if (view === "fbpack") {
+     menu.classList.add("hidden");
+     allViews.forEach(v => v && v.classList.add("hidden"));
+     if (viewFbPack) viewFbPack.classList.remove("hidden");
+     if (activeBlock) activeBlock.classList.add("hidden");
+     if (historyBlock) historyBlock.classList.add("hidden");
+     populateEventSelects();
+     prefilOrangeMoneyFields();
+   } else if (view === "promo") {
+     menu.classList.add("hidden");
+     allViews.forEach(v => v && v.classList.add("hidden"));
+     if (viewPromo) viewPromo.classList.remove("hidden");
+     if (activeBlock) activeBlock.classList.add("hidden");
+     if (historyBlock) historyBlock.classList.add("hidden");
+     loadPromoCodes();
+   }
+ }
+
+ // Remplit les <select> de sélection d'event dans les 2 sous-vues
+ function populateEventSelects() {
+   const events = window.lastOrganizerStats?.events || [];
+   const now = new Date();
+   const futureEvents = events.filter(e => {
+     if (!e.event_date) return true;
+     return new Date(e.event_date) >= now;
+   });
+
+   const optionsHtml = futureEvents.length === 0
+     ? '<option value="">Aucun événement à venir</option>'
+     : '<option value="">Sélectionnez un événement...</option>' +
+       futureEvents.map(e => `<option value="${e.id}">${_btEscapeHtml(e.title)}</option>`).join("");
+
+   const boostSel = document.getElementById("boost-event-select");
+   const fbpackSel = document.getElementById("fbpack-event-select");
+   if (boostSel) boostSel.innerHTML = optionsHtml;
+   if (fbpackSel) fbpackSel.innerHTML = optionsHtml;
+ }
+
+ function prefilOrangeMoneyFields() {
+   const om = user.orange_money || "";
+   const boostPhone = document.getElementById("boost-phone");
+   const fbpackPhone = document.getElementById("fbpack-phone");
+   if (boostPhone && !boostPhone.value) boostPhone.value = om;
+   if (fbpackPhone && !fbpackPhone.value) fbpackPhone.value = om;
+ }
+
+ // ─── BOOST ────────────────────────────────────────────
+
+ function selectBoostPackage(code) {
+   _selectedBoostPkg = code;
+   document.querySelectorAll(".boost-pkg-card").forEach(card => {
+     if (card.dataset.pkg === code) {
+       card.classList.remove("border-gray-200");
+       card.classList.add("border-primary", "bg-primary/5");
+     } else {
+       card.classList.add("border-gray-200");
+       card.classList.remove("border-primary", "bg-primary/5");
+     }
+   });
+
+   const pkg = BOOST_PACKAGES[code];
+   const recap = document.getElementById("boost-recap");
+   const recapText = document.getElementById("boost-recap-text");
+   if (recap && recapText) {
+     recap.classList.remove("hidden");
+     recapText.textContent = `${pkg.label} de boost — ${pkg.amount.toLocaleString("fr-FR")} FCFA`;
+   }
+
+   document.getElementById("btn-initiate-boost").disabled = false;
+ }
+
+ async function submitBoost() {
+   const eventId = parseInt(document.getElementById("boost-event-select").value);
+   const phone = document.getElementById("boost-phone").value.trim();
+
+   if (!eventId) {
+     btToast("Sélectionnez un événement", "error");
+     return;
+   }
+   if (!_selectedBoostPkg) {
+     btToast("Choisissez une durée de boost", "error");
+     return;
+   }
+   if (!phone || phone.length < 8) {
+     btToast("Numéro Orange Money invalide", "error");
+     return;
+   }
+
+   const btn = document.getElementById("btn-initiate-boost");
+   const origText = btn.innerHTML;
+   btn.disabled = true;
+   btn.innerHTML = '<span class="material-symbols-outlined animate-spin">autorenew</span> Initialisation...';
+
+   try {
+     const res = await btApi.post("/organizer/boost/initiate", {
+       event_id: eventId,
+       package_code: _selectedBoostPkg,
+       phone: phone,
+     });
+
+     if (res.payment_url) {
+       btToast("Redirection vers Orange Money...", "success");
+       setTimeout(() => { window.location.href = res.payment_url; }, 800);
+     } else {
+       btToast("Erreur : pas d'URL de paiement reçue", "error");
+       btn.innerHTML = origText;
+       btn.disabled = false;
+     }
+   } catch (err) {
+     btToast(err.message || "Erreur lors de l'initialisation du boost", "error");
+     btn.innerHTML = origText;
+     btn.disabled = false;
+   }
+ }
+
+ // ─── PACK FB ──────────────────────────────────────────
+
+ function updateFbPackRecap() {
+   const budget = parseInt(document.getElementById("fbpack-budget").value) || 0;
+   const recap = document.getElementById("fbpack-recap");
+   if (budget < FB_PACK.min) {
+     recap.classList.add("hidden");
+     return;
+   }
+   const margin = Math.round(budget * FB_PACK.marginPct / 100);
+   const total = budget + margin;
+   document.getElementById("fbpack-budget-display").textContent = budget.toLocaleString("fr-FR") + " FCFA";
+   document.getElementById("fbpack-margin-display").textContent = margin.toLocaleString("fr-FR") + " FCFA";
+   document.getElementById("fbpack-total-display").textContent = total.toLocaleString("fr-FR") + " FCFA";
+   recap.classList.remove("hidden");
+ }
+
+ async function submitFbPack() {
+   const eventId = parseInt(document.getElementById("fbpack-event-select").value);
+   const budget = parseInt(document.getElementById("fbpack-budget").value);
+   const phone = document.getElementById("fbpack-phone").value.trim();
+   const age_range = document.getElementById("fbpack-age").value || null;
+   const zone = document.getElementById("fbpack-zone").value.trim() || null;
+   const notes = document.getElementById("fbpack-notes").value.trim() || null;
+
+   if (!eventId) {
+     btToast("Sélectionnez un événement", "error");
+     return;
+   }
+   if (!budget || budget < FB_PACK.min) {
+     btToast("Le budget minimum est de " + FB_PACK.min.toLocaleString("fr-FR") + " FCFA", "error");
+     return;
+   }
+   if (!phone || phone.length < 8) {
+     btToast("Numéro Orange Money invalide", "error");
+     return;
+   }
+
+   const btn = document.getElementById("btn-initiate-fbpack");
+   const origText = btn.innerHTML;
+   btn.disabled = true;
+   btn.innerHTML = '<span class="material-symbols-outlined animate-spin">autorenew</span> Initialisation...';
+
+   try {
+     const payload = {
+       event_id: eventId,
+       budget_fb_fcfa: budget,
+       phone: phone,
+     };
+     if (age_range) payload.age_range = age_range;
+     if (zone) payload.zone = zone;
+     if (notes) payload.notes = notes;
+
+     const res = await btApi.post("/organizer/fb-package/request", payload);
+
+     if (res.payment_url) {
+       btToast("Redirection vers Orange Money...", "success");
+       setTimeout(() => { window.location.href = res.payment_url; }, 800);
+     } else {
+       btToast("Erreur : pas d'URL de paiement reçue", "error");
+       btn.innerHTML = origText;
+       btn.disabled = false;
+     }
+   } catch (err) {
+     btToast(err.message || "Erreur lors de l'initialisation du Pack FB", "error");
+     btn.innerHTML = origText;
+     btn.disabled = false;
+   }
+ }
+
+ // ─── Liste campagnes actives + historique ──────────────
+
+ async function loadMyPromotions() {
+   const activeList = document.getElementById("promo-active-list");
+   const historyList = document.getElementById("promo-history-list");
+   if (!activeList || !historyList) return;
+
+   activeList.innerHTML = '<p class="text-center text-gray-400 py-6 text-sm">Chargement...</p>';
+
+   try {
+     const [boosts, fbpacks] = await Promise.all([
+       btApi.get("/organizer/boost/my").catch(() => []),
+       btApi.get("/organizer/fb-package/my").catch(() => []),
+     ]);
+     _myBoosts = boosts || [];
+     _myFbPacks = fbpacks || [];
+
+     const isActive = (s) => s === "actif" || s === "en_attente_om" || s === "paye_attente_cm";
+     const activeBoosts = _myBoosts.filter(b => isActive(b.status));
+     const activePacks = _myFbPacks.filter(p => isActive(p.status));
+     const historyBoosts = _myBoosts.filter(b => !isActive(b.status));
+     const historyPacks = _myFbPacks.filter(p => !isActive(p.status));
+
+     // ── Actives ──
+     if (activeBoosts.length === 0 && activePacks.length === 0) {
+       activeList.innerHTML = `
+         <div class="text-center py-8 text-gray-400">
+           <span class="material-symbols-outlined text-4xl">campaign</span>
+           <p class="font-bold text-gray-500 mt-2">Aucune campagne active</p>
+           <p class="text-sm mt-1">Boostez un événement pour le voir apparaître ici.</p>
+         </div>`;
+     } else {
+       activeList.innerHTML =
+         activeBoosts.map(renderBoostCard).join("") +
+         activePacks.map(renderFbPackCard).join("");
+     }
+
+     // ── Historique ──
+     if (historyBoosts.length === 0 && historyPacks.length === 0) {
+       historyList.innerHTML = '<p class="text-center text-gray-400 py-6 text-sm">Aucun historique pour le moment.</p>';
+     } else {
+       historyList.innerHTML =
+         historyBoosts.map(renderBoostCard).join("") +
+         historyPacks.map(renderFbPackCard).join("");
+     }
+   } catch (err) {
+     console.error("Erreur loadMyPromotions:", err);
+     activeList.innerHTML = '<p class="text-center text-red-400 py-6 text-sm">Erreur de chargement</p>';
+   }
+ }
+
+ function renderBoostCard(b) {
+   const statusInfo = boostStatusBadge(b.status);
+   const dateInfo = b.ends_at
+     ? `Jusqu'au ${new Date(b.ends_at).toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "numeric" })}`
+     : `Créé le ${new Date(b.created_at).toLocaleDateString("fr-FR", { day: "2-digit", month: "short" })}`;
+
+   return `
+     <div class="border border-gray-200 bg-orange-50/30 rounded-2xl p-4 flex items-center justify-between flex-wrap gap-3">
+       <div class="flex items-center gap-3 min-w-0 flex-1">
+         <div class="w-10 h-10 bg-orange-100 rounded-xl flex items-center justify-center shrink-0">
+           <span class="material-symbols-outlined text-orange-600">local_fire_department</span>
+         </div>
+         <div class="min-w-0">
+           <p class="font-bold text-gray-900 text-sm truncate">🔥 Boost ${b.duration_days} jours — ${_btEscapeHtml(b.event_title)}</p>
+           <p class="text-xs text-gray-500 mt-0.5">${dateInfo} · ${b.amount_fcfa.toLocaleString("fr-FR")} FCFA</p>
+         </div>
+       </div>
+       ${statusInfo}
+     </div>`;
+ }
+
+ function renderFbPackCard(p) {
+   const statusInfo = fbpackStatusBadge(p.status);
+   return `
+     <div class="border border-gray-200 bg-blue-50/30 rounded-2xl p-4 flex items-center justify-between flex-wrap gap-3">
+       <div class="flex items-center gap-3 min-w-0 flex-1">
+         <div class="w-10 h-10 bg-blue-100 rounded-xl flex items-center justify-center shrink-0">
+           <span class="material-symbols-outlined text-blue-600">campaign</span>
+         </div>
+         <div class="min-w-0">
+           <p class="font-bold text-gray-900 text-sm truncate">📘 Pack FB — ${_btEscapeHtml(p.event_title)}</p>
+           <p class="text-xs text-gray-500 mt-0.5">Budget ${p.budget_fb_fcfa.toLocaleString("fr-FR")} FCFA · Total payé ${p.total_paid_fcfa.toLocaleString("fr-FR")} FCFA</p>
+         </div>
+       </div>
+       ${statusInfo}
+     </div>`;
+ }
+
+ function boostStatusBadge(status) {
+   const map = {
+     "actif":              ["bg-green-100 text-green-700",   "Actif",            "check_circle"],
+     "en_attente_om":      ["bg-orange-100 text-orange-700", "En attente paiement", "hourglass_empty"],
+     "expire":             ["bg-gray-100 text-gray-600",     "Terminé",          "history"],
+     "annule":             ["bg-red-100 text-red-700",       "Annulé",           "cancel"],
+     "echec_paiement":     ["bg-red-100 text-red-700",       "Paiement échoué",  "error"],
+     "expire_abandonne":   ["bg-gray-100 text-gray-500",     "Abandonné",        "block"],
+   };
+   const [cls, label, icon] = map[status] || ["bg-gray-100 text-gray-600", status, "info"];
+   return `<span class="inline-flex items-center gap-1 ${cls} px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap"><span class="material-symbols-outlined text-[14px]">${icon}</span>${label}</span>`;
+ }
+ // ════════════════════════════════════════════════════════
+ // CHANTIER 19.A : CODES PROMO (CRUD + partage)
+ // ════════════════════════════════════════════════════════
+
+ let _myPromoCodes = [];
+
+ async function loadPromoCodes() {
+   const listEl = document.getElementById("promo-codes-list");
+   if (!listEl) return;
+   listEl.innerHTML = '<p class="text-center text-gray-400 py-6 text-sm">Chargement...</p>';
+
+   try {
+     _myPromoCodes = await btApi.get("/organizer/promo-codes");
+     renderPromoCodes();
+   } catch (err) {
+     listEl.innerHTML = '<p class="text-center text-red-400 py-6 text-sm">Erreur de chargement</p>';
+     console.error("loadPromoCodes:", err);
+   }
+ }
+
+ function renderPromoCodes() {
+   const listEl = document.getElementById("promo-codes-list");
+   if (!listEl) return;
+
+   if (!_myPromoCodes || _myPromoCodes.length === 0) {
+     listEl.innerHTML = `
+       <div class="text-center py-12 text-gray-400">
+         <span class="material-symbols-outlined text-5xl mb-2">sell</span>
+         <p class="font-bold text-gray-500">Aucun code promo créé</p>
+         <p class="text-sm mt-1">Cliquez sur "Nouveau code" pour démarrer.</p>
+       </div>`;
+     return;
+   }
+
+   listEl.innerHTML = _myPromoCodes.map(renderPromoRow).join("");
+ }
+
+ function renderPromoRow(p) {
+   const valueLabel = p.discount_type === "percent"
+     ? `-${p.discount_value}%`
+     : `-${parseInt(p.discount_value).toLocaleString("fr-FR")} FCFA`;
+
+   const usageLabel = p.max_uses_global
+     ? `${p.used_count}/${p.max_uses_global}`
+     : `${p.used_count}`;
+
+   const statusBadge = p.is_active
+     ? '<span class="bg-green-100 text-green-700 px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap">Actif</span>'
+     : '<span class="bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap">Désactivé</span>';
+
+   const scopeLabel = p.event_id
+     ? (p.tier_name
+         ? `${p.event_title || "Événement"} · ${p.tier_name}`
+         : (p.event_title || "Événement"))
+     : "Tous événements";
+
+   return `
+     <div class="border border-gray-200 bg-white rounded-2xl p-4 flex flex-col gap-3 hover:border-purple-300 transition-colors">
+       <div class="flex items-start justify-between gap-3 flex-wrap">
+         <div class="flex items-center gap-3 min-w-0 flex-1">
+           <div class="w-10 h-10 bg-purple-100 rounded-xl flex items-center justify-center shrink-0">
+             <span class="material-symbols-outlined text-purple-600">sell</span>
+           </div>
+           <div class="min-w-0 flex-1">
+             <div class="flex items-center gap-2 flex-wrap">
+               <span class="font-black text-base text-gray-900 font-mono tracking-wide">${_btEscapeHtml(p.code)}</span>
+               ${statusBadge}
+             </div>
+             <p class="text-xs text-gray-500 mt-0.5 truncate">${_btEscapeHtml(scopeLabel)}</p>
+           </div>
+         </div>
+         <div class="text-right shrink-0">
+           <div class="text-lg font-black text-purple-600">${valueLabel}</div>
+           <div class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Usages : ${usageLabel}</div>
+         </div>
+       </div>
+       <div class="flex flex-wrap gap-2 pt-2 border-t border-gray-100">
+         ${p.share_link ? `
+         <button data-on-click="copyPromoLinkById(${Number(p.id) || 0})" class="flex items-center gap-1 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 text-gray-700 rounded-lg text-xs font-bold transition-colors">
+           <span class="material-symbols-outlined text-[14px]">link</span>
+           Copier le lien
+         </button>` : ''}
+         <button data-on-click="viewPromoStats(${Number(p.id) || 0})" class="flex items-center gap-1 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-bold transition-colors">
+           <span class="material-symbols-outlined text-[14px]">analytics</span>
+           Stats
+         </button>
+         <button data-on-click="togglePromoActive(${Number(p.id) || 0}, ${!p.is_active})" class="flex items-center gap-1 px-3 py-1.5 ${p.is_active ? 'bg-orange-50 hover:bg-orange-100 text-orange-700' : 'bg-green-50 hover:bg-green-100 text-green-700'} rounded-lg text-xs font-bold transition-colors">
+           <span class="material-symbols-outlined text-[14px]">${p.is_active ? 'toggle_off' : 'toggle_on'}</span>
+           ${p.is_active ? 'Désactiver' : 'Réactiver'}
+         </button>
+       </div>
+     </div>`;
+ }
+
+ function copyPromoLink(link, code) {
+   navigator.clipboard.writeText(link).then(() => {
+     btToast(`Lien du code ${code} copié !`, "success");
+   }).catch(() => {
+     btToast("Impossible de copier", "error");
+   });
+ }
+
+ async function togglePromoActive(promoId, newState) {
+   try {
+     await btApi.patch(`/organizer/promo-codes/${promoId}`, { is_active: newState });
+     btToast(newState ? "Code réactivé" : "Code désactivé", "success");
+     loadPromoCodes();
+   } catch (err) {
+     btToast(err.message || "Erreur", "error");
+   }
+ }
+
+ async function viewPromoStats(promoId) {
+   try {
+     const p = await btApi.get(`/organizer/promo-codes/${promoId}`);
+     const totalDiscount = parseInt(p.total_discount_fcfa || 0).toLocaleString("fr-FR");
+     const valueLabel = p.discount_type === "percent"
+       ? `-${p.discount_value}%`
+       : `-${parseInt(p.discount_value).toLocaleString("fr-FR")} FCFA`;
+
+     btModal(`
+       <h3>📊 Stats du code <span class="font-mono text-purple-600">${_btEscapeHtml(p.code)}</span></h3>
+       <div class="space-y-4 mt-4">
+         <div class="grid grid-cols-2 gap-3">
+           <div class="bg-purple-50 border border-purple-200 rounded-xl p-3">
+             <div class="text-[10px] font-bold text-purple-700 uppercase tracking-widest">Réduction</div>
+             <div class="text-xl font-black text-purple-700 mt-1">${valueLabel}</div>
+           </div>
+           <div class="bg-green-50 border border-green-200 rounded-xl p-3">
+             <div class="text-[10px] font-bold text-green-700 uppercase tracking-widest">Conversions</div>
+             <div class="text-xl font-black text-green-700 mt-1">${p.confirmed_count || 0}</div>
+           </div>
+           <div class="bg-orange-50 border border-orange-200 rounded-xl p-3">
+             <div class="text-[10px] font-bold text-orange-700 uppercase tracking-widest">Réservations en cours</div>
+             <div class="text-xl font-black text-orange-700 mt-1">${(p.used_count || 0) - (p.confirmed_count || 0)}</div>
+           </div>
+           <div class="bg-gray-50 border border-gray-200 rounded-xl p-3">
+             <div class="text-[10px] font-bold text-gray-700 uppercase tracking-widest">Total réduit</div>
+             <div class="text-xl font-black text-gray-900 mt-1">${totalDiscount} F</div>
+           </div>
+         </div>
+         <div class="bg-gray-50 rounded-xl p-3">
+           <div class="text-[10px] font-bold text-gray-500 uppercase tracking-widest mb-1">Quota</div>
+           <p class="text-sm text-gray-700">
+             Global : ${p.used_count}${p.max_uses_global ? '/' + p.max_uses_global : ' (illimité)'} ·
+             Par fan : ${p.max_uses_per_user}
+           </p>
+         </div>
+         ${p.share_link ? `
+         <div class="bg-purple-50 rounded-xl p-3">
+           <div class="text-[10px] font-bold text-purple-700 uppercase tracking-widest mb-1">Lien partageable</div>
+           <p class="text-xs text-gray-600 font-mono break-all">${p.share_link}</p>
+         </div>` : ''}
+         <button data-on-click="closeClosest(this, '.bt-overlay')" class="bt-btn-outline">Fermer</button>
+       </div>
+     `);
+   } catch (err) {
+     btToast(err.message || "Erreur", "error");
+   }
+ }
+
+ function openPromoCreateModal() {
+   const events = window.lastOrganizerStats?.events || [];
+   const now = new Date();
+   const futureEvents = events.filter(e => !e.event_date || new Date(e.event_date) >= now);
+
+   const eventOptions = futureEvents.length === 0
+     ? '<option value="">Aucun événement à venir</option>'
+     : '<option value="">— Sélectionner un événement —</option>' +
+       futureEvents.map(e => `<option value="${e.id}" data-tiers='${JSON.stringify(e.ticket_tiers || []).replace(/'/g, "&#39;")}'>${_btEscapeHtml(e.title)}</option>`).join("");
+
+   btModal(`
+     <h3>🎟️ Nouveau code promo</h3>
+     <div class="space-y-4 mt-2">
+       <div class="bt-field">
+         <label class="bt-label">Code <span class="text-red-500">*</span></label>
+         <div class="flex gap-2">
+           <input type="text" id="pc-code" class="bt-input" placeholder="EX: ETE2026" maxlength="20" style="text-transform: uppercase;">
+           <button type="button" data-on-click="generatePromoCode()" class="px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-bold whitespace-nowrap">
+             Générer
+           </button>
+         </div>
+         <p class="text-[11px] text-gray-400 mt-1">Lettres, chiffres, tirets et underscores. 3-20 caractères.</p>
+       </div>
+
+       <div class="bt-g2">
+         <div class="bt-field">
+           <label class="bt-label">Type <span class="text-red-500">*</span></label>
+           <select id="pc-type" class="bt-input" data-on-change="updatePromoValueHint()">
+             <option value="percent">Pourcentage (%)</option>
+             <option value="fixed">Montant fixe (FCFA)</option>
+           </select>
+         </div>
+         <div class="bt-field">
+           <label class="bt-label">Valeur <span class="text-red-500">*</span></label>
+           <input type="number" id="pc-value" class="bt-input" placeholder="20" min="1" step="1">
+           <p id="pc-value-hint" class="text-[11px] text-gray-400 mt-1">Max 100 pour les %.</p>
+         </div>
+       </div>
+
+       <div class="bt-field">
+         <label class="bt-label">Événement (optionnel)</label>
+         <select id="pc-event" class="bt-input" data-on-change="updateTierSelect()">
+           ${eventOptions}
+         </select>
+         <p class="text-[11px] text-gray-400 mt-1">Laissez vide pour appliquer le code à tous vos événements.</p>
+       </div>
+
+       <div class="bt-field" id="pc-tier-wrap" style="display:none;">
+         <label class="bt-label">Catégorie de billet (optionnel)</label>
+         <select id="pc-tier" class="bt-input">
+           <option value="">Toutes les catégories</option>
+         </select>
+       </div>
+
+       <div class="bt-g2">
+         <div class="bt-field">
+           <label class="bt-label">Limite globale</label>
+           <input type="number" id="pc-max-global" class="bt-input" placeholder="∞ illimité" min="1">
+         </div>
+         <div class="bt-field">
+           <label class="bt-label">Max par fan</label>
+           <input type="number" id="pc-max-user" class="bt-input" value="1" min="1" max="100">
+         </div>
+       </div>
+
+       <div class="bt-g2">
+         <div class="bt-field">
+           <label class="bt-label">Début (optionnel)</label>
+           <input type="datetime-local" id="pc-starts" class="bt-input">
+         </div>
+         <div class="bt-field">
+           <label class="bt-label">Fin (optionnel)</label>
+           <input type="datetime-local" id="pc-ends" class="bt-input">
+         </div>
+       </div>
+
+       <button class="bt-btn-primary" id="pc-submit" data-on-click="submitPromoCreate()">
+         Créer le code
+       </button>
+     </div>
+   `);
+
+   // Uppercase automatique sur le champ code
+   const codeInput = document.getElementById("pc-code");
+   if (codeInput) {
+     codeInput.addEventListener("input", function() {
+       this.value = this.value.toUpperCase();
+     });
+   }
+ }
+
+ function updatePromoValueHint() {
+   const type = document.getElementById("pc-type").value;
+   const hint = document.getElementById("pc-value-hint");
+   const input = document.getElementById("pc-value");
+   if (type === "percent") {
+     hint.textContent = "Max 100 pour les %.";
+     input.max = 100;
+   } else {
+     hint.textContent = "Montant en FCFA.";
+     input.removeAttribute("max");
+   }
+ }
+
+ function updateTierSelect() {
+   const sel = document.getElementById("pc-event");
+   const wrap = document.getElementById("pc-tier-wrap");
+   const tierSel = document.getElementById("pc-tier");
+   if (!sel.value) {
+     wrap.style.display = "none";
+     return;
+   }
+   const opt = sel.options[sel.selectedIndex];
+   let tiers = [];
+   try {
+     tiers = JSON.parse((opt.getAttribute("data-tiers") || "[]").replace(/&#39;/g, "'"));
+   } catch (e) { tiers = []; }
+   if (!Array.isArray(tiers) || tiers.length <= 1) {
+     wrap.style.display = "none";
+     return;
+   }
+   tierSel.innerHTML = '<option value="">Toutes les catégories</option>' +
+     tiers.map(t => `<option value="${_btEscapeHtml(t.name)}">${_btEscapeHtml(t.name)}</option>`).join("");
+   wrap.style.display = "block";
+ }
+
+ async function generatePromoCode() {
+   try {
+     const res = await btApi.post("/organizer/promo-codes/generate-code", {});
+     document.getElementById("pc-code").value = res.code;
+   } catch (err) {
+     btToast(err.message || "Erreur génération", "error");
+   }
+ }
+
+ async function submitPromoCreate() {
+   const code = document.getElementById("pc-code").value.trim();
+   const type = document.getElementById("pc-type").value;
+   const value = parseFloat(document.getElementById("pc-value").value);
+   const eventId = document.getElementById("pc-event").value;
+   const tierEl = document.getElementById("pc-tier");
+   const tierName = tierEl ? tierEl.value : "";
+   const maxGlobal = document.getElementById("pc-max-global").value;
+   const maxUser = parseInt(document.getElementById("pc-max-user").value) || 1;
+   const startsAt = document.getElementById("pc-starts").value;
+   const endsAt = document.getElementById("pc-ends").value;
+
+   if (!code || code.length < 3) {
+     btToast("Code trop court (3 caractères min)", "error");
+     return;
+   }
+   if (!value || value <= 0) {
+     btToast("Valeur de réduction requise", "error");
+     return;
+   }
+   if (type === "percent" && value > 100) {
+     btToast("Pourcentage max : 100", "error");
+     return;
+   }
+
+   const payload = {
+     code: code,
+     discount_type: type,
+     discount_value: value,
+     max_uses_per_user: maxUser,
+   };
+   if (eventId) payload.event_id = parseInt(eventId);
+   if (tierName) payload.tier_name = tierName;
+   if (maxGlobal) payload.max_uses_global = parseInt(maxGlobal);
+   if (startsAt) payload.starts_at = new Date(startsAt).toISOString();
+   if (endsAt) payload.ends_at = new Date(endsAt).toISOString();
+
+   const btn = document.getElementById("pc-submit");
+   const orig = btn.innerHTML;
+   btn.disabled = true;
+   btn.innerHTML = "Création...";
+
+   try {
+     await btApi.post("/organizer/promo-codes", payload);
+     btToast("Code promo créé !", "success");
+     const overlay = document.querySelector(".bt-overlay:last-child");
+     if (overlay) overlay.remove();
+     loadPromoCodes();
+   } catch (err) {
+     btToast(err.message || "Erreur création", "error");
+     btn.disabled = false;
+     btn.innerHTML = orig;
+   }
+ }
+
+ function fbpackStatusBadge(status) {
+   const map = {
+     "en_attente_om":      ["bg-orange-100 text-orange-700", "En attente paiement", "hourglass_empty"],
+     "paye_attente_cm":    ["bg-yellow-100 text-yellow-700", "En attente CM",    "schedule"],
+     "actif":              ["bg-green-100 text-green-700",   "Campagne active",  "check_circle"],
+     "termine":            ["bg-gray-100 text-gray-600",     "Terminé",          "history"],
+     "annule":             ["bg-red-100 text-red-700",       "Annulé",           "cancel"],
+     "echec_paiement":     ["bg-red-100 text-red-700",       "Paiement échoué",  "error"],
+     "expire_abandonne":   ["bg-gray-100 text-gray-500",     "Abandonné",        "block"],
+   };
+   const [cls, label, icon] = map[status] || ["bg-gray-100 text-gray-600", status, "info"];
+   return `<span class="inline-flex items-center gap-1 ${cls} px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap"><span class="material-symbols-outlined text-[14px]">${icon}</span>${label}</span>`;
+ }
+
+ // ════════════════════════════════════════════════════════
+ // CHANTIER 19.B : AUDIENCE (listing + segments + export)
+ // ════════════════════════════════════════════════════════
+
+ const AUD_PAGE_SIZE = 50;
+ const AUD_MAX_TOTAL = 2000;
+
+ let _audState = {
+   offset: 0,
+   loading: false,
+   hasMore: true,
+   totalLoaded: 0,
+   filters: {
+     event_id: null,
+     status: null,
+     segment: null,
+     q: null,
+     include_abandoned: false,
+   },
+   observer: null,
+   debounceTimer: null,
+ };
+
+ function initAudienceSection() {
+   // Reset état au moment où l'orga entre dans l'onglet
+   _audState.offset = 0;
+   _audState.loading = false;
+   _audState.hasMore = true;
+   _audState.totalLoaded = 0;
+   _audState.filters = {
+     event_id: null,
+     status: null,
+     segment: null,
+     q: null,
+     include_abandoned: false,
+   };
+   if (_audState.observer) {
+     _audState.observer.disconnect();
+     _audState.observer = null;
+   }
+
+   // Reset UI filtres
+   const evSel = document.getElementById("aud-filter-event");
+   const stSel = document.getElementById("aud-filter-status");
+   const qInp = document.getElementById("aud-filter-q");
+   const abChk = document.getElementById("aud-filter-abandoned");
+   if (evSel) evSel.value = "";
+   if (stSel) stSel.value = "";
+   if (qInp) qInp.value = "";
+   if (abChk) abChk.checked = false;
+
+   clearSegmentFilter();
+   populateAudienceEventSelect();
+   loadAudienceStats();
+   loadAudienceList(true);
+   setupInfiniteScroll();
+ }
+
+ function populateAudienceEventSelect() {
+   const sel = document.getElementById("aud-filter-event");
+   if (!sel) return;
+
+   const events = window.lastOrganizerStats?.events || [];
+   const optionsHtml = events.length === 0
+     ? '<option value="">Aucun événement</option>'
+     : '<option value="">Tous mes events</option>' +
+       events.map(e => `<option value="${Number(e.id) || 0}">${_btEscapeHtml(e.title)}</option>`).join("");
+   sel.innerHTML = optionsHtml;
+ }
+
+ async function loadAudienceStats() {
+   try {
+     const stats = await btApi.get("/organizer/audience/stats");
+
+     document.getElementById("aud-total-contacts").textContent = stats.total_contacts.toLocaleString("fr-FR");
+     document.getElementById("aud-total-ca").textContent = parseInt(stats.total_ca_fcfa).toLocaleString("fr-FR") + " F";
+     document.getElementById("aud-nb-events").textContent = stats.nb_events;
+     document.getElementById("aud-unique-buyers").textContent = (stats.segments?.total_unique_buyers || 0).toLocaleString("fr-FR");
+
+     document.getElementById("aud-seg-recurrent").textContent = stats.segments?.recurrent || 0;
+     document.getElementById("aud-seg-premium").textContent = stats.segments?.premium || 0;
+     document.getElementById("aud-seg-dormant").textContent = stats.segments?.dormant || 0;
+   } catch (err) {
+     console.error("loadAudienceStats:", err);
+     ["aud-total-contacts","aud-total-ca","aud-nb-events","aud-unique-buyers","aud-seg-recurrent","aud-seg-premium","aud-seg-dormant"].forEach(id => {
+       const el = document.getElementById(id);
+       if (el) el.textContent = "—";
+     });
+   }
+ }
+
+ function readAudienceFilters() {
+   const evSel = document.getElementById("aud-filter-event");
+   const stSel = document.getElementById("aud-filter-status");
+   const qInp = document.getElementById("aud-filter-q");
+   const abChk = document.getElementById("aud-filter-abandoned");
+
+   _audState.filters.event_id = evSel?.value ? parseInt(evSel.value) : null;
+   _audState.filters.status = stSel?.value || null;
+   _audState.filters.q = (qInp?.value || "").trim() || null;
+   _audState.filters.include_abandoned = !!abChk?.checked;
+ }
+
+ function buildAudienceQueryString() {
+   const f = _audState.filters;
+   const params = new URLSearchParams();
+   if (f.event_id) params.append("event_id", f.event_id);
+   if (f.status) params.append("status", f.status);
+   if (f.segment) params.append("segment", f.segment);
+   if (f.q) params.append("q", f.q);
+   if (f.include_abandoned) params.append("include_abandoned", "true");
+   return params.toString();
+ }
+
+ async function loadAudienceList(reset) {
+   if (_audState.loading) return;
+   if (reset) {
+     _audState.offset = 0;
+     _audState.totalLoaded = 0;
+     _audState.hasMore = true;
+     readAudienceFilters();
+   }
+   if (!_audState.hasMore) return;
+   if (_audState.totalLoaded >= AUD_MAX_TOTAL) {
+     showAudienceCap();
+     return;
+   }
+
+   _audState.loading = true;
+   const sentinel = document.getElementById("audience-sentinel");
+   const listEl = document.getElementById("audience-list");
+
+   if (reset && listEl) {
+     listEl.innerHTML = '<div class="text-center py-12 text-gray-400"><span class="material-symbols-outlined text-5xl mb-2">hourglass_empty</span><p class="font-bold">Chargement...</p></div>';
+   } else if (sentinel) {
+     sentinel.classList.remove("hidden");
+     sentinel.textContent = "Chargement...";
+   }
+
+   try {
+     const qs = buildAudienceQueryString();
+     const url = `/organizer/audience?${qs}&offset=${_audState.offset}&limit=${AUD_PAGE_SIZE}`;
+     const res = await btApi.get(url);
+
+     if (reset) {
+       listEl.innerHTML = "";
+     }
+
+     if (res.contacts.length === 0 && reset) {
+       listEl.innerHTML = `
+         <div class="text-center py-12 text-gray-400">
+           <span class="material-symbols-outlined text-5xl mb-2">person_off</span>
+           <p class="font-bold text-gray-500">Aucun contact trouvé</p>
+           <p class="text-sm mt-1">Ajustez vos filtres ou attendez les premières ventes.</p>
+         </div>`;
+     } else {
+       const html = res.contacts.map(renderAudienceRow).join("");
+       listEl.insertAdjacentHTML("beforeend", html);
+     }
+
+     _audState.offset += res.contacts.length;
+     _audState.totalLoaded += res.contacts.length;
+     _audState.hasMore = res.has_more && _audState.totalLoaded < AUD_MAX_TOTAL;
+
+     // Compteur
+     const counter = document.getElementById("aud-list-counter");
+     if (counter) {
+       counter.textContent = `${_audState.totalLoaded.toLocaleString("fr-FR")} / ${res.total.toLocaleString("fr-FR")} affichés`;
+     }
+
+     if (sentinel) {
+       if (_audState.hasMore) {
+         sentinel.classList.remove("hidden");
+         sentinel.textContent = "Scrollez pour charger plus...";
+       } else if (_audState.totalLoaded >= AUD_MAX_TOTAL && res.total > AUD_MAX_TOTAL) {
+         sentinel.classList.remove("hidden");
+         sentinel.innerHTML = `<div class="text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3 inline-block"><strong>Limite affichage atteinte (${AUD_MAX_TOTAL.toLocaleString("fr-FR")}).</strong> Affinez vos filtres ou exportez en CSV pour la liste complète.</div>`;
+       } else {
+         sentinel.classList.add("hidden");
+       }
+     }
+   } catch (err) {
+     console.error("loadAudienceList:", err);
+     if (listEl) {
+       listEl.innerHTML = `<p class="text-center text-red-400 py-6 text-sm">Erreur de chargement : ${_btEscapeHtml(err.message || "")}</p>`;
+     }
+   } finally {
+     _audState.loading = false;
+   }
+ }
+
+ function showAudienceCap() {
+   const sentinel = document.getElementById("audience-sentinel");
+   if (sentinel) {
+     sentinel.classList.remove("hidden");
+     sentinel.innerHTML = `<div class="text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3 inline-block"><strong>Limite affichage atteinte (${AUD_MAX_TOTAL.toLocaleString("fr-FR")}).</strong> Affinez vos filtres ou exportez en CSV.</div>`;
+   }
+ }
+
+ function renderAudienceRow(c) {
+   const segBadges = (c.segments || []).map(s => {
+     const map = {
+       "recurrent": ["bg-orange-100 text-orange-700", "🔥 Récurrent"],
+       "premium":   ["bg-purple-100 text-purple-700", "💰 Premium"],
+       "dormant":   ["bg-blue-100 text-blue-700",     "💤 Dormant"],
+     };
+     const [cls, label] = map[s] || ["bg-gray-100 text-gray-600", s];
+     return `<span class="${cls} text-[10px] font-bold px-2 py-0.5 rounded-full">${_btEscapeHtml(label)}</span>`;
+   }).join(" ");
+
+   const statusBadgeCls = {
+     "paye":              "bg-green-100 text-green-700",
+     "paye_cash":         "bg-green-100 text-green-700",
+     "reservation_cash":  "bg-orange-100 text-orange-700",
+     "en_attente_om":     "bg-yellow-100 text-yellow-700",
+     "expire_abandonne":  "bg-gray-100 text-gray-500",
+     "echec_paiement":    "bg-red-100 text-red-700",
+     "echec_init_ngser":  "bg-red-100 text-red-700",
+   }[c.statut] || "bg-gray-100 text-gray-600";
+
+   const dateAchat = c.date_achat
+     ? new Date(c.date_achat).toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "numeric" })
+     : "—";
+
+   const prix = c.prix_paye_fcfa
+     ? parseInt(c.prix_paye_fcfa).toLocaleString("fr-FR") + " F"
+     : "Gratuit";
+
+   const tel = c.telephone || "—";
+   const email = c.email || "—";
+
+   return `
+     <div class="p-4 md:p-5 hover:bg-gray-50/50 transition-colors">
+       <div class="flex items-start justify-between gap-3 flex-wrap">
+         <div class="flex items-center gap-3 min-w-0 flex-1">
+           <div class="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center text-primary font-bold text-sm shrink-0">
+             ${_btEscapeHtml((c.nom || "?").charAt(0).toUpperCase())}
+           </div>
+           <div class="min-w-0 flex-1">
+             <div class="flex items-center gap-2 flex-wrap">
+               <p class="font-bold text-sm text-gray-900 truncate">${_btEscapeHtml(c.nom || "—")}</p>
+               ${segBadges}
+             </div>
+             <p class="text-xs text-gray-500 mt-0.5 truncate">
+               <span class="material-symbols-outlined text-[12px] align-middle">phone_iphone</span> ${_btEscapeHtml(tel)} · 
+               <span class="material-symbols-outlined text-[12px] align-middle">mail</span> ${_btEscapeHtml(email)}
+             </p>
+             <p class="text-[11px] text-gray-400 mt-1 truncate">
+               🎫 ${_btEscapeHtml(c.event_titre)}${c.categorie ? ' · ' + _btEscapeHtml(c.categorie) : ''} · ${dateAchat}
+             </p>
+           </div>
+         </div>
+         <div class="text-right shrink-0">
+           <div class="text-base font-black text-gray-900">${prix}</div>
+           <span class="${statusBadgeCls} text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap">${_btEscapeHtml(c.statut)}</span>
+         </div>
+       </div>
+     </div>`;
+ }
+
+ function debounceReloadAudience() {
+   if (_audState.debounceTimer) clearTimeout(_audState.debounceTimer);
+   _audState.debounceTimer = setTimeout(() => {
+     reloadAudience();
+   }, 350);
+ }
+
+ function reloadAudience() {
+   loadAudienceList(true);
+ }
+
+ function filterAudienceBySegment(segment) {
+   // Si on reclique sur le segment actif, on désactive
+   if (_audState.filters.segment === segment) {
+     clearSegmentFilter();
+     return;
+   }
+   _audState.filters.segment = segment;
+   updateSegmentBadgeUI();
+   loadAudienceList(true);
+ }
+
+ function clearSegmentFilter() {
+   _audState.filters.segment = null;
+   updateSegmentBadgeUI();
+   loadAudienceList(true);
+ }
+
+ function updateSegmentBadgeUI() {
+   // Update visuel des cartes segments
+   document.querySelectorAll(".seg-card").forEach(card => {
+     const seg = card.dataset.segment;
+     if (seg === _audState.filters.segment) {
+       card.classList.add("ring-2", "ring-primary", "ring-offset-2");
+     } else {
+       card.classList.remove("ring-2", "ring-primary", "ring-offset-2");
+     }
+   });
+
+   // Badge filtre actif
+   const badge = document.getElementById("aud-segment-active");
+   const label = document.getElementById("aud-segment-active-label");
+   if (_audState.filters.segment) {
+     const labels = {
+       "recurrent": "🔥 Récurrents uniquement",
+       "premium":   "💰 Gros payeurs uniquement",
+       "dormant":   "💤 Dormants uniquement",
+     };
+     if (label) label.textContent = labels[_audState.filters.segment] || _audState.filters.segment;
+     if (badge) badge.classList.remove("hidden");
+   } else {
+     if (badge) badge.classList.add("hidden");
+   }
+ }
+
+ function setupInfiniteScroll() {
+   if (_audState.observer) {
+     _audState.observer.disconnect();
+   }
+
+   const sentinel = document.getElementById("audience-sentinel");
+   if (!sentinel) return;
+
+   _audState.observer = new IntersectionObserver((entries) => {
+     entries.forEach(entry => {
+       if (entry.isIntersecting && _audState.hasMore && !_audState.loading) {
+         loadAudienceList(false);
+       }
+     });
+   }, { rootMargin: "200px" });
+
+   _audState.observer.observe(sentinel);
+ }
+
+ // ──────────────────────────────────────────────────────
+ // EXPORT CSV avec confirmation
+ // ──────────────────────────────────────────────────────
+
+ function openExportModal() {
+   readAudienceFilters();
+   const f = _audState.filters;
+
+   // Récap des filtres actifs
+   const filtersList = [];
+   if (f.event_id) {
+     const evSel = document.getElementById("aud-filter-event");
+     const evName = evSel?.options[evSel.selectedIndex]?.text || `Event #${f.event_id}`;
+     filtersList.push(`Événement : <strong>${evName}</strong>`);
+   } else {
+     filtersList.push(`Événement : <strong>Tous</strong>`);
+   }
+   if (f.status) filtersList.push(`Statut : <strong>${f.status}</strong>`);
+   if (f.segment) filtersList.push(`Segment : <strong>${f.segment}</strong>`);
+   if (f.q) filtersList.push(`Recherche : <strong>"${f.q}"</strong>`);
+   if (f.include_abandoned) filtersList.push(`<strong>Inclut les abandons</strong>`);
+
+   const filtersHtml = filtersList.map(x => `<li>${x}</li>`).join("");
+
+   btModal(`
+     <div class="flex items-center gap-3 mb-4">
+       <div class="w-12 h-12 bg-primary/10 rounded-full flex items-center justify-center shrink-0">
+         <span class="material-symbols-outlined text-primary text-2xl">download</span>
+       </div>
+       <h3 class="mb-0">Confirmer l'export</h3>
+     </div>
+
+     <div class="bg-gray-50 border border-gray-200 rounded-xl p-4 mb-4">
+       <p class="text-xs font-bold text-gray-500 uppercase tracking-widest mb-2">Filtres appliqués</p>
+       <ul class="text-sm text-gray-700 space-y-1 list-disc list-inside">${filtersHtml}</ul>
+     </div>
+
+     <div class="bg-amber-50 border-2 border-amber-200 rounded-xl p-4 mb-4">
+       <p class="text-xs font-black text-amber-800 uppercase tracking-widest mb-2 flex items-center gap-2">
+         <span class="material-symbols-outlined text-base">shield</span>
+         Engagement légal
+       </p>
+       <p class="text-xs text-amber-900 leading-relaxed">
+         En téléchargeant ce fichier, vous vous engagez à <strong>ne pas revendre, céder ou partager</strong> ces contacts à un tiers. Tout usage abusif entraînera <strong>suspension immédiate et poursuites judiciaires</strong>. Votre téléchargement est <strong>horodaté et tracé</strong>.
+       </p>
+     </div>
+
+     <button data-on-click="doExportAudience(this)" class="bt-btn-primary">
+       <span class="material-symbols-outlined align-middle text-base mr-1">download</span>
+       Télécharger le CSV
+     </button>
+     <button data-on-click="closeClosest(this, '.bt-overlay')" class="bt-btn-outline">
+       Annuler
+     </button>
+   `);
+ }
+
+ async function doExportAudience(btn) {
+   if (btn) {
+     btn.disabled = true;
+     btn.innerHTML = '<span class="material-symbols-outlined animate-spin">autorenew</span> Génération en cours...';
+   }
+
+   try {
+     readAudienceFilters();
+     const qs = buildAudienceQueryString();
+     const res = await btFetchRaw("/organizer/audience/export?" + qs);
+     if (!res) return;
+
+     if (!res.ok) {
+       const data = await res.json().catch(() => ({}));
+       throw new Error(data.detail || `Erreur ${res.status}`);
+     }
+
+     const blob = await res.blob();
+     const downloadUrl = window.URL.createObjectURL(blob);
+     const a = document.createElement("a");
+     a.href = downloadUrl;
+
+     // Récupère le nom de fichier depuis Content-Disposition si possible
+     const cd = res.headers.get("Content-Disposition") || "";
+     const match = cd.match(/filename="?([^"]+)"?/);
+     a.download = match ? match[1] : "audience_export.csv";
+
+     document.body.appendChild(a);
+     a.click();
+     document.body.removeChild(a);
+     window.URL.revokeObjectURL(downloadUrl);
+
+     btToast("Export téléchargé. Votre engagement légal est enregistré.", "success");
+
+     // Fermer la modale
+     const overlay = btn?.closest(".bt-overlay");
+     if (overlay) overlay.remove();
+   } catch (err) {
+     btToast(err.message || "Erreur lors de l'export", "error");
+     if (btn) {
+       btn.disabled = false;
+       btn.innerHTML = '<span class="material-symbols-outlined align-middle text-base mr-1">download</span> Télécharger le CSV';
+     }
+   }
+ }
+
+// Gestion financière (lot 7) : identifiants et titre lus depuis le bouton / le contexte en mémoire,
+// jamais réinjectés dans un attribut d'action (plus d'échappement de guillemets à la main).
+function ouvrirGestionEvenementBtn(btn) {
+  ouvrirGestionEvenement(Number(btn.dataset.eventId) || 0, btn.dataset.eventTitle || "", Number(btn.dataset.eventCagnotte) || 0);
+}
+function ouvrirModalPaiementCtx() {
+  const g = window._orgGestion;
+  if (g) ouvrirModalPaiement(g.eventId, g.cagnotte, g.eventTitle);
+}
+function ouvrirModalAnnulationCtx() {
+  const g = window._orgGestion;
+  if (g) ouvrirModalAnnulation(g.eventId, g.eventTitle);
+}
+function copyPromoLinkById(id) {
+  const p = (_myPromoCodes || []).find((x) => x.id === id);
+  if (p) copyPromoLink(p.share_link, p.code);
+}
+
+// Actions data-on-* de la page (docs/05, « Actions déclaratives »)
+window.BT_ACTIONS_LAZY = Object.assign(window.BT_ACTIONS_LAZY || {}, {
+  addTierRow: () => addTierRow, clearSegmentFilter: () => clearSegmentFilter,
+  closeShareModal: () => closeShareModal, confirmerPaiement: () => confirmerPaiement,
+  copyPromoLinkById: () => copyPromoLinkById, copyShareLink: () => copyShareLink,
+  debounceReloadAudience: () => debounceReloadAudience, deleteAgent: () => deleteAgent,
+  doExportAudience: () => doExportAudience, downloadQrCode: () => downloadQrCode,
+  filterAudienceBySegment: () => filterAudienceBySegment, generatePromoCode: () => generatePromoCode,
+  loadMyPromotions: () => loadMyPromotions, loadPayoutHistory: () => loadPayoutHistory, logout: () => logout,
+  openExportModal: () => openExportModal, openPromoCreateModal: () => openPromoCreateModal,
+  ouvrirGestionEvenementBtn: () => ouvrirGestionEvenementBtn,
+  ouvrirModalAnnulationCtx: () => ouvrirModalAnnulationCtx,
+  ouvrirModalPaiementCtx: () => ouvrirModalPaiementCtx, ouvrirPartageEvenement: () => ouvrirPartageEvenement,
+  previewImage: () => previewImage, reloadAudience: () => reloadAudience,
+  saveOrgSettings: () => saveOrgSettings, selectBoostPackage: () => selectBoostPackage,
+  shareFacebook: () => shareFacebook, shareWhatsApp: () => shareWhatsApp, showPromoView: () => showPromoView,
+  showSection: () => showSection, soumettreAnnulation: () => soumettreAnnulation,
+  submitAgent: () => submitAgent, submitBoost: () => submitBoost, submitEvent: () => submitEvent,
+  submitFbPack: () => submitFbPack, submitPromoCreate: () => submitPromoCreate,
+  togglePromoActive: () => togglePromoActive, updateFbPackRecap: () => updateFbPackRecap,
+  updateOrgPin: () => updateOrgPin, updatePromoValueHint: () => updatePromoValueHint,
+  updateTierSelect: () => updateTierSelect, viewPromoStats: () => viewPromoStats,
+});

@@ -345,6 +345,29 @@ def reset_staff_pin(
     }
 
 
+@router.post("/admin/staff/{staff_id}/reset-2fa")
+def reset_staff_2fa(
+    staff_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+):
+    """Téléphone perdu ou changé : la double authentification du staff est remise à zéro, ses
+    sessions fermées ; il la réactivera (nouveau QR) à sa prochaine connexion avec son PIN.
+    Admin strict ; l'admin lui-même passe par ses codes de secours."""
+    from core import two_factor
+    staff = db.query(User).filter(User.id == staff_id, User.role == "staff").with_for_update().first()
+    if not staff:
+        raise HTTPException(404, "Employé staff introuvable")
+    two_factor.disable(staff)
+    db.commit()
+    revoke_all(db, staff.id, "admin_2fa_reset")
+    log_security_event(db, "staff_2fa_reset", request, admin.id,
+                       f"Double authentification réinitialisée pour staff #{staff_id} ({staff.full_name})")
+    return {"message": f"Double authentification de {staff.full_name} réinitialisée : "
+                       "elle la réactivera à sa prochaine connexion.", "staff_id": staff.id}
+
+
 @router.post("/admin/staff/{staff_id}/welcome.pdf")
 @limiter.limit("20/minute")
 def staff_welcome_pdf(

@@ -24,6 +24,8 @@
  
      // Nom affiché dans le header
      document.getElementById("admin-name").textContent = user.name || "Membre GoEvent";
+     // Staff pendant le délai de grâce : « activez la double authentification avant le … »
+     if (typeof btMfaBanner === "function") btMfaBanner(user);
  
      // Charger les permissions AVANT toute autre initialisation.
      // Erreur réseau ou serveur (coupure, redéploiement de l'API) : on réessaie, JAMAIS de
@@ -548,7 +550,7 @@
                      </div>
                  </td>
                  <td><span class="text-xs font-mono">${_btEscapeHtml(s.phone_number)}</span></td>
-                 <td>${labelFn(s.staff_function)}${s.must_change_pin ? ' <span class="badge" style="background:#fef3c7;color:#854d0e" title="PIN provisoire pas encore remplacé">PIN provisoire</span>' : ''}</td>
+                 <td>${labelFn(s.staff_function)}${s.must_change_pin ? ' <span class="badge" style="background:#fef3c7;color:#854d0e" title="PIN provisoire pas encore remplacé">PIN provisoire</span>' : ''}${s.is_2fa_enabled ? ' <span class="badge badge-green" title="Double authentification active">2FA</span>' : ' <span class="badge badge-gray" title="Double authentification pas encore activée">Sans 2FA</span>'}</td>
                  <td><span class="text-xs font-mono font-bold">${_btEscapeHtml(s.sales_code) || "—"}</span></td>
                  <td><span class="text-xs font-bold">${s.commission_rate !== null && s.commission_rate !== undefined ? Math.round(s.commission_rate * 100) + ' %' : '—'}</span></td>
                  <td><span class="text-xs text-gray-500">${_btEscapeHtml(s.email) || "—"}</span></td>
@@ -558,6 +560,7 @@
                      <div class="flex gap-2 flex-wrap">
                          <button data-on-click="openStaffModal(${s.id})" class="action-btn text-xs" style="background:#f3f4f6;color:#374151">Modifier</button>
                          <button data-on-click="resetStaffPin(${Number(s.id)}, ${_btEscapeHtml(JSON.stringify(s.full_name || ""))}, ${_btEscapeHtml(JSON.stringify(s.phone_number || ""))})" class="action-btn text-xs" style="background:#fef3c7;color:#854d0e">Reset PIN</button>
+                         ${s.is_2fa_enabled ? `<button data-on-click="resetStaff2fa(${Number(s.id)}, ${_btEscapeHtml(JSON.stringify(s.full_name || ""))})" class="action-btn text-xs" style="background:#ede9fe;color:#5b21b6" title="Téléphone perdu ou changé">Réinit. 2FA</button>` : ""}
                          ${s.staff_function === "commercial" ? `<button data-on-click="transferStaff(${Number(s.id)}, ${_btEscapeHtml(JSON.stringify(s.full_name || ""))})" class="action-btn text-xs" style="background:#e0f2fe;color:#075985">Transférer</button>` : ""}
                          ${s.is_active ? `<button data-on-click="toggleStaff(${s.id}, true)" class="action-btn btn-danger text-xs">Désactiver</button>` : `<button data-on-click="toggleStaff(${s.id}, false)" class="action-btn btn-success text-xs">Réactiver</button>`}
                      </div>
@@ -698,6 +701,18 @@
      }
  }
  
+ // Téléphone perdu / changé : 2FA remise à zéro, sessions fermées, réactivation à la prochaine connexion
+ async function resetStaff2fa(id, name) {
+     if (!confirm(`Réinitialiser la double authentification de ${name} ?\nSes sessions seront fermées ; elle la réactivera (nouveau QR code) à sa prochaine connexion.`)) return;
+     try {
+         const r = await btApi.post(`/admin/staff/${id}/reset-2fa`, {});
+         btToast(r.message || "Double authentification réinitialisée", "success");
+         if (typeof loadStaff === "function") loadStaff();
+     } catch (e) {
+         btToast(e.message || "Erreur", "error");
+     }
+ }
+
  async function resetStaffPin(id, name, phone) {
      if (!confirm(`Générer un nouveau PIN pour ${name} ?\nL'ancien PIN ne fonctionnera plus.`)) return;
      try {
@@ -2077,6 +2092,7 @@ window.BT_ACTIONS_LAZY = Object.assign(window.BT_ACTIONS_LAZY || {}, {
   openRefundModal: () => openRefundModal, openSlideModal: () => openSlideModal,
   openStaffModal: () => openStaffModal, previewSlide: () => previewSlide,
   previewSlideById: () => previewSlideById, resetStaffPin: () => resetStaffPin, showTab: () => showTab,
+  resetStaff2fa: () => resetStaff2fa,
   submitContract: () => submitContract, submitFbPackAction: () => submitFbPackAction,
   submitRefundPaid: () => submitRefundPaid, submitSlide: () => submitSlide, submitStaff: () => submitStaff,
   toggleSlide: () => toggleSlide, toggleStaff: () => toggleStaff, toggleUser: () => toggleUser,

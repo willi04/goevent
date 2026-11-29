@@ -106,6 +106,7 @@ def get_current_user(
 def get_optional_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db: Session = Depends(get_db),
+    request: Request = None,
 ) -> User | None:
     if not credentials:
         return None
@@ -118,7 +119,9 @@ def get_optional_user(
         user = db.query(User).filter(User.id == int(payload["sub"])).first()
         if not (user and user.is_active):
             return None
-        check_access(db, payload, user)
+        sid = check_access(db, payload, user)
+        if request is not None:
+            request.state.sid = sid   # session courante (activation volontaire de la 2FA)
         return user
     except (JWTError, KeyError, ValueError, TypeError, HTTPException):
         return None

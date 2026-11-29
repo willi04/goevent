@@ -280,6 +280,14 @@ MIGRATIONS = [
         "payout_requests.phone_number (flux d'argent)",
         "ALTER TABLE payout_requests ADD COLUMN IF NOT EXISTS phone_number VARCHAR(20)",
     ),
+    # ── Double authentification (29/11) : anti-rejeu, codes de secours, date d'activation.
+    # Table users = route chaude (chaque requête authentifiée) → ALTER à la main sur Neon AVANT le push.
+    (
+        "users.two_factor_* (double authentification)",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_last_step INTEGER, "
+        "ADD COLUMN IF NOT EXISTS two_factor_recovery TEXT, "
+        "ADD COLUMN IF NOT EXISTS two_factor_enabled_at TIMESTAMP",
+    ),
 ]
 
 

@@ -92,7 +92,13 @@ Liste complète et commentée : `.env.example`. Points critiques :
   anciens JWT de renouvellement, mais **pas** les sessions (jetons de
   renouvellement opaques) : elles renouvellent avec la nouvelle clé. Pour
   déconnecter tout le monde, révoquer les sessions (§ Fuite de secret).
-  Rotation immédiate en cas de fuite.
+  Rotation immédiate en cas de fuite. ⚠️ Elle chiffre aussi les secrets de
+  double authentification : après rotation, chaque compte à 2FA doit la
+  réactiver (procédure « 2FA perdue » ci-dessous, pour tous les comptes).
+- `TWO_FACTOR_STAFF_DEADLINE` (AAAA-MM-JJ, UTC, défaut `2026-12-07`) : date à
+  partir de laquelle la double authentification est obligatoire pour le staff
+  (l'admin : toujours). Modifiable sans déploiement de code. À la date, les
+  sessions staff au PIN seul cessent d'être valables : reconnexion + activation.
 
 ## Déploiement
 
@@ -508,6 +514,11 @@ de navigateur (`chrome-extension://…`, `moz-extension://…`) est à ignorer.
 `payout_phone_changed` (numéro de destination des fonds modifié),
 `scan_forbidden` (tentative de scan hors de son event), `account_locked`,
 `login_failed`, `free_ticket`, `agent_removed`.
+Double authentification : `login_pin_ok_mfa_pending` (PIN juste, code
+attendu), `mfa_failed` (code faux), `2fa_enabled`, `2fa_disabled`,
+`2fa_recovery_regenerated`, `staff_2fa_reset` ; `login_success` précise
+« PIN + code » ou « PIN + code de secours (N restants) ». Un `mfa_failed`
+répété sur un compte d'équipe = PIN connu d'un tiers : changer le PIN.
 Sessions : `logout`, `sessions_revoked` (changement / réinitialisation de
 PIN, « autres appareils »), `refresh_reuse_detected` (jeton de
 renouvellement réutilisé hors fenêtre de grâce : vol probable ou bug
@@ -632,6 +643,22 @@ rien rembourser ni valider avant d'avoir compris l'écart.
 Redéployer. Si l'erreur est autre (SQL invalide), corriger la migration
 dans `core/migrations.py` : ne jamais modifier une entrée déjà déployée,
 ajouter une nouvelle entrée corrective en fin de liste.
+
+### Double authentification perdue (téléphone perdu, codes de secours épuisés)
+
+- **Staff** : back-office → onglet Équipe → *Réinit. 2FA* sur la ligne de
+  l'employé (sessions fermées ; il réactive la 2FA à sa prochaine connexion).
+  Vérifier son identité AVANT (appel, en personne) : c'est le scénario
+  classique de prise de compte par usurpation.
+- **Admin** : se connecter avec un **code de secours** puis regénérer des codes.
+  Sans code de secours, à la main sur Neon (console de production), après
+  vérification hors ligne :
+  `UPDATE users SET is_2fa_enabled = false, two_factor_secret = NULL,
+  two_factor_recovery = NULL, two_factor_last_step = NULL,
+  two_factor_enabled_at = NULL WHERE id = <id admin>;` puis
+  `INSERT INTO security_logs (event_type, user_id, details, created_at) VALUES
+  ('2fa_reset_manual', <id admin>, 'Réinitialisation manuelle Neon', now() AT TIME ZONE 'utc');`
+  → la connexion suivante relance l'activation guidée.
 
 ### Fuite de secret
 

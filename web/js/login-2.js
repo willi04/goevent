@@ -40,10 +40,12 @@ async function doLogin() {
       ? phone
       : "+236" + phone;
     // Mode cookie : jeton de renouvellement en cookie HttpOnly, rien dans le navigateur.
-    var responseData = await btApi.post("/auth/login", {
+    var firstStep = await btApi.post("/auth/login", {
       phone_number: formattedPhone,
       pin_code: pin,
     }, { headers: { "X-GoEvent-Auth": "cookie" } });
+    // Double authentification (équipe, organisateur qui l'a activée) : code avant la session
+    var responseData = await btCompleteLogin(firstStep, { headers: { "X-GoEvent-Auth": "cookie" } });
 
     btAuth.setSession(responseData.access_token, responseData.user);
     btToast("Connexion réussie ! Redirection...");

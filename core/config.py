@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     SECRET_KEY: str
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    # Double authentification (29/11/2026) : obligatoire tout de suite pour l'admin ; pour le
+    # staff, activation proposée jusqu'à cette date (UTC, AAAA-MM-JJ) puis obligatoire.
+    # Modifiable sur Render sans déploiement de code.
+    TWO_FACTOR_STAFF_DEADLINE: str = "2026-12-07"
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
     # ── ENVIRONNEMENT ───────────────────────────────────────────

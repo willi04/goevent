@@ -61,6 +61,7 @@ class StaffOut(BaseModel):
     created_at: datetime
     sales_code: Optional[str] = None
     must_change_pin: bool = False
+    is_2fa_enabled: Optional[bool] = False   # double authentification activée (onglet Équipe)
 
     class Config:
         from_attributes = True

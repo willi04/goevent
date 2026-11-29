@@ -1632,6 +1632,189 @@ function btSimulatorPromo(variant) {
   );
 }
 
+// ── Double authentification (core/two_factor.py) ──────────────
+// Connexion en deux temps : /auth/login répond { mfa_required | mfa_setup_required, mfa_token }
+// sans session ; btCompleteLogin(res, opts) affiche l'étape du code (ou l'activation guidée avec
+// QR dessiné ici même, aucun service tiers) et résout avec la réponse qui ouvre la session
+// ({ access_token, user, recovery_codes? }), ou rejette si l'utilisateur annule.
+// opts.headers : mêmes en-têtes que le login (X-GoEvent-Auth: cookie).
+function _btMfaDialog(innerHtml) {
+  var ov = document.createElement("div");
+  ov.className = "bt-overlay";
+  ov.setAttribute("role", "dialog");
+  ov.setAttribute("aria-modal", "true");
+  ov.innerHTML = '<div class="bt-dialog">' + innerHtml + "</div>";
+  document.body.appendChild(ov);
+  return ov;
+}
+function _btMfaErr(ov, msg) {
+  var e = ov.querySelector("[data-mfa-err]");
+  if (!e) return;
+  e.textContent = msg || "";
+  e.style.display = msg ? "block" : "none";
+}
+var _btMfaCodeField =
+  '<div class="bt-field"><label class="bt-label" for="bt-mfa-code">Code à 6 chiffres</label>' +
+  '<input id="bt-mfa-code" class="bt-input" inputmode="numeric" autocomplete="one-time-code" maxlength="9" ' +
+  'style="font-size:1.6rem;letter-spacing:.35em;text-align:center;font-weight:800" placeholder="••••••"></div>' +
+  '<p data-mfa-err style="display:none;color:#ba1a1a;font-size:.85rem;font-weight:700;margin:-6px 0 12px"></p>';
+
+function _btMfaVerify(res, opts) {
+  return new Promise(function (resolve, reject) {
+    var ov = _btMfaDialog(
+      "<h3>Vérification en deux étapes</h3>" +
+      '<p style="color:#3f4941;font-size:.9rem;line-height:1.5;margin-bottom:16px">Ouvrez votre application ' +
+      "d'authentification (Google Authenticator, Microsoft Authenticator…) et saisissez le code <b>GoEvent</b>.</p>" +
+      _btMfaCodeField +
+      '<p style="color:#6f7a70;font-size:.8rem;margin:0 0 16px">Téléphone indisponible ? Saisissez un de vos <b>codes de secours</b> (XXXX-XXXX).</p>' +
+      '<div class="bt-g2"><button type="button" class="bt-btn-outline" data-mfa-cancel>Annuler</button>' +
+      '<button type="button" class="bt-btn-primary" data-mfa-ok>Valider</button></div>');
+    var input = ov.querySelector("#bt-mfa-code"), ok = ov.querySelector("[data-mfa-ok]");
+    input.focus();
+    function submit() {
+      var code = input.value.trim();
+      if (!/^\d{6}$/.test(code) && !/^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$/.test(code)) {
+        _btMfaErr(ov, "Saisissez les 6 chiffres affichés par l'application."); return;
+      }
+      ok.disabled = true; _btMfaErr(ov, "");
+      btApi.post("/auth/2fa/verify", { mfa_token: res.mfa_token, code: code }, { headers: opts.headers })
+        .then(function (r) { ov.remove(); resolve(r); })
+        .catch(function (e) {
+          ok.disabled = false; input.value = ""; input.focus();
+          _btMfaErr(ov, (e && e.message) || "Code incorrect.");
+          if (e && /reconnectez-vous|verrouill/i.test(e.message || "")) {   // jeton expiré / compte verrouillé
+            setTimeout(function () { ov.remove(); reject(e); }, 2500);
+          }
+        });
+    }
+    ok.addEventListener("click", submit);
+    input.addEventListener("keydown", function (ev) { if (ev.key === "Enter") submit(); });
+    ov.querySelector("[data-mfa-cancel]").addEventListener("click", function () {
+      ov.remove(); reject(new Error("Connexion annulée."));
+    });
+  });
+}
+
+// Enrôlement : jeton « setup » (obligatoire, sans session) ou session ouverte (volontaire).
+function _btMfaEnroll(mfaToken, opts, intro) {
+  return new Promise(function (resolve, reject) {
+    var body = mfaToken ? { mfa_token: mfaToken } : {};
+    var ov = _btMfaDialog('<p style="text-align:center;color:#6f7a70">Préparation…</p>');
+    Promise.all([btApi.post("/auth/2fa/setup", body, { headers: opts.headers }), btQrReady()])
+      .then(function (r) {
+        var st = r[0], qr = "";
+        try { qr = btQrDataUrl(st.otpauth_uri, 220, 2); } catch (e) {}
+        var key = String(st.secret || "").replace(/(.{4})/g, "$1 ").trim();
+        ov.querySelector(".bt-dialog").innerHTML =
+          "<h3>Activer la double authentification</h3>" +
+          '<p style="color:#3f4941;font-size:.9rem;line-height:1.5;margin-bottom:12px">' + _btEscapeHtml(intro ||
+            "Votre compte d'équipe est protégé par un code qui change toutes les 30 secondes.") + "</p>" +
+          '<ol style="color:#1a1c1c;font-size:.88rem;line-height:1.55;margin:0 0 12px 18px;list-style:decimal">' +
+          "<li>Installez <b>Google Authenticator</b> ou <b>Microsoft Authenticator</b> sur votre téléphone.</li>" +
+          "<li>Dans l'application : <b>+</b> puis <b>Scanner un code QR</b>.</li>" +
+          "<li>Saisissez ci-dessous le code à 6 chiffres affiché pour <b>GoEvent</b>.</li></ol>" +
+          (qr ? '<div style="text-align:center;margin:4px 0 8px"><img alt="QR code d\'activation" src="' + qr +
+            '" style="width:200px;height:200px;display:inline-block;border-radius:12px;border:1px solid #e2e2e2"></div>' : "") +
+          '<p style="text-align:center;color:#6f7a70;font-size:.78rem;margin:0 0 14px">Scan impossible ? Clé à saisir : ' +
+          '<b style="font-family:monospace;color:#1a1c1c;letter-spacing:.05em">' + _btEscapeHtml(key) + "</b></p>" +
+          _btMfaCodeField +
+          '<div class="bt-g2"><button type="button" class="bt-btn-outline" data-mfa-cancel>Annuler</button>' +
+          '<button type="button" class="bt-btn-primary" data-mfa-ok>Activer</button></div>';
+        var input = ov.querySelector("#bt-mfa-code"), ok = ov.querySelector("[data-mfa-ok]");
+        input.focus();
+        function submit() {
+          var code = input.value.trim();
+          if (!/^\d{6}$/.test(code)) { _btMfaErr(ov, "Saisissez les 6 chiffres affichés par l'application."); return; }
+          ok.disabled = true; _btMfaErr(ov, "");
+          btApi.post("/auth/2fa/activate", Object.assign({ code: code }, body), { headers: opts.headers })
+            .then(function (out) { _btMfaRecovery(ov, out.recovery_codes || [], function () { resolve(out); }); })
+            .catch(function (e) { ok.disabled = false; input.value = ""; input.focus(); _btMfaErr(ov, (e && e.message) || "Code incorrect."); });
+        }
+        ok.addEventListener("click", submit);
+        input.addEventListener("keydown", function (ev) { if (ev.key === "Enter") submit(); });
+        ov.querySelector("[data-mfa-cancel]").addEventListener("click", function () {
+          ov.remove(); reject(new Error("Activation annulée."));
+        });
+      })
+      .catch(function (e) { ov.remove(); reject(e); });
+  });
+}
+
+// Codes de secours : affichés UNE fois ; « Continuer » seulement après les avoir mis de côté.
+function _btMfaRecovery(ov, codes, done) {
+  var txt = "GoEvent — codes de secours (double authentification)\n" +
+    "Chaque code ne sert qu'une fois. À garder hors de votre téléphone.\n\n" + codes.join("\n") + "\n";
+  ov.querySelector(".bt-dialog").innerHTML =
+    "<h3>Vos codes de secours</h3>" +
+    '<p style="color:#3f4941;font-size:.9rem;line-height:1.5;margin-bottom:12px">Si vous perdez votre téléphone, ' +
+    "un de ces codes remplace le code de l'application (une seule fois chacun). Ils ne seront <b>plus jamais affichés</b>.</p>" +
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#f3f3f3;border-radius:12px;padding:14px;margin-bottom:12px;font-family:monospace;font-size:1rem;font-weight:700;text-align:center">' +
+    codes.map(function (c) { return "<span>" + _btEscapeHtml(c) + "</span>"; }).join("") + "</div>" +
+    '<div class="bt-g2" style="margin-bottom:12px"><button type="button" class="bt-btn-outline" data-mfa-dl>Télécharger</button>' +
+    '<button type="button" class="bt-btn-outline" data-mfa-copy>Copier</button></div>' +
+    '<label style="display:flex;gap:8px;align-items:flex-start;font-size:.85rem;color:#1a1c1c;margin-bottom:14px">' +
+    '<input type="checkbox" data-mfa-ack style="margin-top:3px"> J\'ai mis ces codes en lieu sûr (papier, coffre, autre appareil).</label>' +
+    '<button type="button" class="bt-btn-primary" data-mfa-done disabled style="opacity:.5">Continuer</button>';
+  var done_ = ov.querySelector("[data-mfa-done]");
+  ov.querySelector("[data-mfa-ack]").addEventListener("change", function () {
+    done_.disabled = !this.checked; done_.style.opacity = this.checked ? "1" : ".5";
+  });
+  ov.querySelector("[data-mfa-dl]").addEventListener("click", function () {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain" }));
+    a.download = "goevent-codes-de-secours.txt";
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+  ov.querySelector("[data-mfa-copy]").addEventListener("click", function () {
+    if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { btToast("Codes copiés"); });
+  });
+  done_.addEventListener("click", function () { ov.remove(); done(); });
+}
+
+function btCompleteLogin(res, opts) {
+  opts = opts || {};
+  if (res && res.mfa_required) return _btMfaVerify(res, opts);
+  if (res && res.mfa_setup_required) {
+    return _btMfaEnroll(res.mfa_token, opts, "Obligatoire pour les comptes de l'équipe : à chaque connexion, " +
+      "en plus de votre PIN, un code de votre téléphone sera demandé.");
+  }
+  return Promise.resolve(res);
+}
+
+// Activation volontaire depuis une session ouverte (bandeau du back-office, compte organisateur).
+function btMfaActivate() {
+  return _btMfaEnroll(null, {}, "En plus de votre PIN, un code de votre téléphone sera demandé à chaque connexion.")
+    .then(function (out) {
+      var u = btAuth.getUser();
+      if (u && out.two_factor) { u.two_factor = out.two_factor; btAuth.save(btAuth.getToken(), null, u); }
+      btToast("Double authentification activée.");
+      var b = document.getElementById("bt-mfa-banner");
+      if (b) b.remove();
+      return out;
+    });
+}
+
+// Bandeau « activez avant le … » (staff pendant le délai de grâce)
+function btMfaBanner(user) {
+  var tf = user && user.two_factor;
+  if (!tf || tf.enabled || !tf.deadline || document.getElementById("bt-mfa-banner")) return;
+  var d = tf.deadline.split("-");
+  var b = document.createElement("div");
+  b.id = "bt-mfa-banner";
+  b.setAttribute("role", "alert");
+  b.style.cssText = "position:fixed;left:16px;right:16px;bottom:16px;z-index:8000;max-width:640px;margin:0 auto;" +
+    "background:#fff7ed;border:1.5px solid #fdba74;border-radius:16px;padding:14px 16px;display:flex;gap:12px;" +
+    "align-items:center;box-shadow:0 12px 32px rgba(0,0,0,.12);font-family:Manrope,sans-serif";
+  b.innerHTML = '<span class="material-symbols-outlined" style="color:#c2410c">verified_user</span>' +
+    '<p style="flex:1;margin:0;font-size:.88rem;color:#1a1c1c"><b>Double authentification obligatoire le ' +
+    _btEscapeHtml(d[2] + "/" + d[1] + "/" + d[0]) + ".</b> Activez-la maintenant (2 minutes, une application gratuite).</p>" +
+    '<button type="button" data-mfa-go style="background:#c2410c;color:#fff;border:none;border-radius:9999px;padding:10px 16px;font-weight:800;cursor:pointer;white-space:nowrap">Activer</button>' +
+    '<button type="button" data-mfa-later aria-label="Plus tard" style="background:none;border:none;color:#6f7a70;cursor:pointer;font-size:1.2rem">×</button>';
+  document.body.appendChild(b);
+  b.querySelector("[data-mfa-go]").addEventListener("click", function () { btMfaActivate().catch(function () {}); });
+  b.querySelector("[data-mfa-later]").addEventListener("click", function () { b.remove(); });
+}
+
 // Actions data-on-* des gabarits de ce fichier. btAuth : seulement logout (pas tout l'objet).
 btActions({
   btAuth: { logout: function () { return btAuth.logout(); } },

@@ -25,8 +25,9 @@ from core import auth_sessions as sessions
 from core.security import (
     hash_pin, verify_pin,
     create_access_token, security,
-    get_current_user, log_security_event,
+    get_current_user, get_optional_user, log_security_event,
 )
+from core import two_factor
 from core.email import envoyer_mail_code
 from models.user import User, PasswordReset
 from schemas.auth import (
@@ -50,18 +51,20 @@ def _user_out(user: User) -> dict:
         "org_name": user.org_name,
         "agent_event_id": user.agent_event_id,  # scanner : événement de l'agent
         "must_change_pin": bool(user.must_change_pin),  # PIN provisoire (staff) : écran de changement
+        "two_factor": two_factor.status(user),            # bandeau d'activation / écran Sécurité
     }
 
 
-def _issue(db: Session, user: User, request: Request, response: Response, user_out: dict) -> dict:
+def _issue(db: Session, user: User, request: Request, response: Response, user_out: dict,
+           amr: str = "pin") -> dict:
     """Ouvre une session et construit la réponse de connexion.
     En-tête X-GoEvent-Auth: cookie → jeton de renouvellement en cookie HttpOnly (absent du corps).
     Sinon (front actuel) → jeton opaque dans le corps, lié à la session, non tourné.
-    Point d'insertion de la future 2FA : vérifier le code ici, avant open_session."""
+    amr « pin+otp » : session ouverte après le code de double authentification (core/two_factor.py)."""
     cookie = sessions.wants_cookie(request)
     if cookie:
         sessions.require_trusted_origin(request)
-    s, token = sessions.open_session(db, user, request, "cookie" if cookie else "body")
+    s, token = sessions.open_session(db, user, request, "cookie" if cookie else "body", amr=amr)
     out = {
         "access_token": create_access_token(user.id, user.role, s.id),
         "token_type": "bearer",
@@ -171,6 +174,21 @@ def login(request: Request, response: Response, data: UserLogin, db: Session = D
         tentatives_restantes = 5 - user.failed_login_attempts
         raise HTTPException(401, f"Numéro ou PIN incorrect. {tentatives_restantes} tentative(s) restante(s).")
         
+    if two_factor.requires_code(user):
+        # Deuxième étape : AUCUNE session tant que le code n'est pas donné. Le compteur d'échecs
+        # n'est pas remis à zéro ici (il l'est après le code) : PIN juste + codes au hasard reste
+        # plafonné à 5 essais avant verrouillage.
+        purpose = "verify" if user.is_2fa_enabled else "setup"
+        log_security_event(db, "login_pin_ok_mfa_pending", request, user.id,
+                           f"Rôle: {user.role} ({'code' if purpose == 'verify' else 'activation 2FA'} attendu)")
+        return {
+            "mfa_required": purpose == "verify",
+            "mfa_setup_required": purpose == "setup",
+            "mfa_token": two_factor.mfa_token(user, purpose),
+            "expires_in": two_factor.MFA_TOKEN_MINUTES * 60,
+            "role": user.role,
+        }
+
     user.failed_login_attempts = 0
     user.locked_until = None
     db.commit()
@@ -178,6 +196,143 @@ def login(request: Request, response: Response, data: UserLogin, db: Session = D
     log_security_event(db, "login_success", request, user.id, f"Rôle: {user.role}")
 
     return _issue(db, user, request, response, _user_out(user))
+
+
+# ── DOUBLE AUTHENTIFICATION (core/two_factor.py) ────────────────
+def _mfa_fail(db: Session, request: Request, user: User, what: str):
+    """Code faux : même compteur et même verrou que le PIN (5 essais → 15 min)."""
+    user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
+    if user.failed_login_attempts >= 5:
+        user.locked_until = datetime.utcnow() + timedelta(minutes=15)
+        db.commit()
+        log_security_event(db, "account_locked", request, user.id, "5 échecs (PIN / code 2FA)")
+        raise HTTPException(403, "Trop de tentatives échouées. Compte verrouillé pendant 15 minutes.")
+    db.commit()
+    log_security_event(db, "mfa_failed", request, user.id, f"{what} : tentative {user.failed_login_attempts}/5")
+    raise HTTPException(401, f"Code incorrect. {5 - user.failed_login_attempts} tentative(s) restante(s).")
+
+
+def _mfa_locked(db: Session, request: Request, user: User):
+    if user.locked_until and user.locked_until > datetime.utcnow():
+        db.rollback()
+        minutes_restantes = int((user.locked_until - datetime.utcnow()).total_seconds() / 60) + 1
+        raise HTTPException(403, f"Compte temporairement verrouillé. Réessayez dans {minutes_restantes} minute(s).")
+
+
+@router.post("/auth/2fa/verify")
+@limiter.limit("60/minute")
+def mfa_verify(request: Request, response: Response, data: dict, db: Session = Depends(get_db)):
+    """Connexion, 2e étape : code de l'application (ou code de secours) → session « pin+otp »."""
+    user = two_factor.read_mfa_token(db, data.get("mfa_token"), "verify")
+    hit_or_429("10/minute", "mfa", str(user.id), "Trop d'essais. Patientez une minute.")
+    _mfa_locked(db, request, user)
+    how = two_factor.verify_any(user, data.get("code"))
+    if not how:
+        _mfa_fail(db, request, user, "Code 2FA")
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    db.commit()
+    detail = f"Rôle: {user.role}, PIN + code"
+    if how == "recovery":
+        detail += " de secours (%d restant(s))" % len(two_factor._recovery_hashes(user))
+    log_security_event(db, "login_success", request, user.id, detail)
+    return _issue(db, user, request, response, _user_out(user), amr=two_factor.AMR_OTP)
+
+
+@router.post("/auth/2fa/setup")
+@limiter.limit("20/minute")
+def mfa_setup(request: Request, data: dict, db: Session = Depends(get_db),
+              current_user: Optional[User] = Depends(get_optional_user)):
+    """Nouveau secret à scanner. Enrôlement obligatoire (jeton MFA « setup », sans session) ou
+    volontaire (session ouverte : staff avant la date limite, organisateur, fan)."""
+    if data.get("mfa_token"):
+        user = two_factor.read_mfa_token(db, data.get("mfa_token"), "setup")
+    elif current_user is not None:
+        user = db.query(User).filter(User.id == current_user.id).with_for_update().first()
+    else:
+        raise HTTPException(401, "Token manquant")
+    out = two_factor.start_enrollment(user)
+    db.commit()
+    return out
+
+
+@router.post("/auth/2fa/activate")
+@limiter.limit("20/minute")
+def mfa_activate(request: Request, response: Response, data: dict, db: Session = Depends(get_db),
+                 current_user: Optional[User] = Depends(get_optional_user)):
+    """Premier code juste → 2FA active, 10 codes de secours (affichés une seule fois).
+    Depuis le jeton « setup » : ouvre aussi la session (« pin+otp »)."""
+    via_token = bool(data.get("mfa_token"))
+    if via_token:
+        user = two_factor.read_mfa_token(db, data.get("mfa_token"), "setup")
+    elif current_user is not None:
+        user = db.query(User).filter(User.id == current_user.id).with_for_update().first()
+    else:
+        raise HTTPException(401, "Token manquant")
+    hit_or_429("10/minute", "mfa", str(user.id), "Trop d'essais. Patientez une minute.")
+    if user.is_2fa_enabled:
+        raise HTTPException(409, "La double authentification est déjà active sur ce compte.")
+    if not user.two_factor_secret:
+        raise HTTPException(400, "Recommencez l'activation : aucun QR code en cours.")
+    if not two_factor.verify_totp(user, data.get("code")):
+        db.rollback()
+        raise HTTPException(400, "Code incorrect : vérifiez l'heure de votre téléphone et saisissez le code affiché.")
+    codes = two_factor.activate(user)
+    if via_token:
+        user.failed_login_attempts = 0
+        user.locked_until = None
+    db.commit()
+    log_security_event(db, "2fa_enabled", request, user.id, f"Rôle: {user.role}")
+    if via_token:
+        out = _issue(db, user, request, response, _user_out(user), amr=two_factor.AMR_OTP)
+        out["recovery_codes"] = codes
+        return out
+    # Session déjà ouverte : elle vient de prouver le second facteur → « pin+otp »
+    from models.auth_session import AuthSession
+    sid = getattr(request.state, "sid", None)
+    s = db.get(AuthSession, sid) if sid else None
+    if s is not None and s.user_id == user.id:
+        s.amr = two_factor.AMR_OTP
+        db.commit()
+    return {"recovery_codes": codes, "two_factor": two_factor.status(user)}
+
+
+@router.post("/auth/2fa/recovery-codes")
+@limiter.limit("10/minute")
+def mfa_new_recovery_codes(request: Request, data: dict, db: Session = Depends(get_db),
+                           current_user: User = Depends(get_current_user)):
+    """Nouveaux codes de secours (les anciens deviennent invalides) : code de l'application exigé."""
+    user = db.query(User).filter(User.id == current_user.id).with_for_update().first()
+    if not user.is_2fa_enabled:
+        raise HTTPException(400, "La double authentification n'est pas active.")
+    hit_or_429("10/minute", "mfa", str(user.id), "Trop d'essais. Patientez une minute.")
+    _mfa_locked(db, request, user)
+    if not two_factor.verify_totp(user, data.get("code")):
+        _mfa_fail(db, request, user, "Codes de secours")
+    codes = two_factor.new_recovery_codes(user)
+    db.commit()
+    log_security_event(db, "2fa_recovery_regenerated", request, user.id, "Nouveaux codes de secours")
+    return {"recovery_codes": codes, "two_factor": two_factor.status(user)}
+
+
+@router.post("/auth/2fa/disable")
+@limiter.limit("10/minute")
+def mfa_disable(request: Request, data: dict, db: Session = Depends(get_db),
+                current_user: User = Depends(get_current_user)):
+    """Désactivation volontaire (organisateur, fan). Jamais pour l'admin / le staff."""
+    user = db.query(User).filter(User.id == current_user.id).with_for_update().first()
+    if user.role in two_factor.MANDATORY_ROLES:
+        raise HTTPException(403, "La double authentification est obligatoire pour les comptes de l'équipe.")
+    if not user.is_2fa_enabled:
+        return {"two_factor": two_factor.status(user)}
+    hit_or_429("10/minute", "mfa", str(user.id), "Trop d'essais. Patientez une minute.")
+    _mfa_locked(db, request, user)
+    if not two_factor.verify_any(user, data.get("code")):
+        _mfa_fail(db, request, user, "Désactivation 2FA")
+    two_factor.disable(user)
+    db.commit()
+    log_security_event(db, "2fa_disabled", request, user.id, f"Rôle: {user.role}")
+    return {"two_factor": two_factor.status(user)}
 
 
 # ── REFRESH ─────────────────────────────────────────────────────
@@ -285,6 +440,7 @@ def me(current_user: User = Depends(get_current_user)):
         "created_at": current_user.created_at,
         "orange_money": current_user.orange_money,
         "has_picture": bool(current_user.profile_picture),
+        "two_factor": two_factor.status(current_user),
     }
 
 

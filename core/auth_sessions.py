@@ -92,9 +92,20 @@ def _new_token(db: Session, s: AuthSession, now: datetime) -> Tuple[str, str]:
     return token, h
 
 
+def mfa_ok(s: Optional[AuthSession], user: User, now: datetime) -> bool:
+    """Compte à double authentification OBLIGATOIRE (admin ; staff après la date limite) : seule
+    une session ouverte avec le code (amr « pin+otp ») est valable. Les sessions au PIN seul
+    d'avant le déploiement, les anciens jetons convertis ou tout contournement sont refusés."""
+    from core import two_factor
+    if not two_factor.is_mandatory(user, now):
+        return True
+    return s is not None and s.amr == two_factor.AMR_OTP
+
+
 def session_valid(s: Optional[AuthSession], user: Optional[User], now: datetime) -> bool:
     return bool(s and user and user.is_active and s.user_id == user.id and s.revoked_at is None
-                and now < s.absolute_expires_at and now < s.idle_expires_at and s.role == user.role)
+                and now < s.absolute_expires_at and now < s.idle_expires_at and s.role == user.role
+                and mfa_ok(s, user, now))
 
 
 # ── ouverture ───────────────────────────────────────────────────────────
@@ -162,6 +173,10 @@ def refresh(db: Session, token: str, *, from_cookie: bool, want_cookie: bool,
         if from_cookie or token.count(".") != 2:
             raise HTTPException(401, SESSION_EXPIRED)
         user, s, row = _legacy_jwt(db, token, h, now)
+        if not mfa_ok(s, user, now):      # ancien jeton d'un compte à 2FA obligatoire : reconnexion
+            s.revoked_at, s.revoked_reason = now, "mfa_required"
+            db.commit()
+            raise HTTPException(401, SESSION_EXPIRED)
     else:
         s = db.query(AuthSession).filter(AuthSession.id == row.session_id).with_for_update().first()
         user = db.query(User).filter(User.id == s.user_id).first() if s else None
@@ -255,9 +270,11 @@ def check_access(db: Session, payload: dict, user: User) -> Optional[str]:
     if sid:
         s = db.get(AuthSession, sid)
         if not (s and s.user_id == user.id and s.revoked_at is None and now < s.absolute_expires_at
-                and s.role == user.role):
+                and s.role == user.role and mfa_ok(s, user, now)):
             raise HTTPException(401, SESSION_EXPIRED)
         return sid
+    if not mfa_ok(None, user, now):       # ancien jeton sans session : jamais pour un compte à 2FA obligatoire
+        raise HTTPException(401, SESSION_EXPIRED)
     rev = db.get(AuthRevocation, user.id)
     iat = payload.get("iat")
     if rev and (iat is None or datetime.utcfromtimestamp(int(iat)) < rev.not_before):

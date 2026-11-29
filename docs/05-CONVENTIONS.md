@@ -244,6 +244,12 @@ Types d'événements à journaliser systématiquement :
 - Jamais de nouveau JWT de renouvellement : `open_session` (jeton opaque).
   Jeton d'accès : toujours `create_access_token(user.id, user.role, s.id)`.
 - Le sid courant est dans `request.state.sid` (posé par `get_current_user`).
+- Ouvrir une session : uniquement via `api/auth.py::_issue` (jamais
+  `open_session` directement dans une route) — c'est là que la double
+  authentification est garantie (`amr`). Toute nouvelle route de connexion
+  passe par `two_factor.requires_code(user)` avant `_issue`.
+- Afficher la réponse de `/auth/login` côté front : toujours
+  `await btCompleteLogin(res, { headers })` avant `btAuth.setSession`.
 - Route qui lit ou pose le cookie `__Secure-ge_rt` :
   `require_trusted_origin(request)` (Origin dans la liste CORS + en-tête
   `X-GoEvent-Auth`).

@@ -234,8 +234,21 @@ ferme la session. Changement de PIN : les autres sessions sont fermées ;
 réinitialisation du PIN, reset du PIN staff, désactivation, réattribution
 d'un agent : toutes. Les anciens JWT de renouvellement (avant les sessions)
 restent acceptés jusqu'à leur expiration et sont rattachés à une session au
-premier usage. La future 2FA s'insère dans `api/auth.py::_issue`, avant
-l'ouverture de la session (colonne `amr`).
+premier usage.
+
+**Double authentification** (`core/two_factor.py`, 29/11/2026) : code d'une
+application (TOTP : Google / Microsoft Authenticator, Authy) à **chaque**
+connexion, obligatoire pour l'admin et, après `TWO_FACTOR_STAFF_DEADLINE`, pour
+le staff ; facultative pour les organisateurs (et les fans). PIN juste →
+`/auth/login` répond `mfa_required` ou `mfa_setup_required` + un jeton MFA
+(5 min, lié au PIN) **sans session** ; `/auth/2fa/verify` (code ou code de
+secours) ou `/auth/2fa/activate` (activation guidée, QR dessiné dans le
+navigateur) ouvre la session avec `amr = "pin+otp"`. Pour un compte à 2FA
+obligatoire, `check_access` et le renouvellement refusent toute session au PIN
+seul (sessions d'avant, anciens JWT convertis). Code faux : même compteur et
+même verrou que le PIN (5 → 15 min) ; anti-rejeu ; secret chiffré (Fernet,
+clé dérivée de `SECRET_KEY`) ; 10 codes de secours à usage unique (empreintes
+seules). L'admin réinitialise la 2FA d'un staff (`/admin/staff/{id}/reset-2fa`).
 
 ### Flux 2 : Achat d'un billet
 

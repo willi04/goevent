@@ -20,10 +20,12 @@ document
     try {
       // On appelle ton API avec les bonnes clés !
       // Mode cookie : jeton de renouvellement en cookie HttpOnly, rien dans le navigateur.
-      const res = await btApi.post("/auth/login", {
+      const first = await btApi.post("/auth/login", {
         phone_number,
         pin_code,
       }, { headers: { "X-GoEvent-Auth": "cookie" } });
+      // Double authentification : code de l'application (ou activation guidée) avant la session
+      const res = await btCompleteLogin(first, { headers: { "X-GoEvent-Auth": "cookie" } });
 
       if (
         res.user.role === "admin" ||

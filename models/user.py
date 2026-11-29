@@ -21,8 +21,11 @@ class User(Base):
     created_at   = Column(DateTime, default=datetime.utcnow)
     failed_login_attempts = Column(Integer, default=0)
     locked_until          = Column(DateTime, nullable=True)
-    two_factor_secret = Column(String, nullable=True)
+    two_factor_secret = Column(String, nullable=True)    # secret TOTP CHIFFRÉ (core/two_factor.py)
     is_2fa_enabled = Column(Boolean, default=False)
+    two_factor_last_step  = Column(Integer, nullable=True)  # dernier pas de 30 s accepté (anti-rejeu)
+    two_factor_recovery   = Column(Text, nullable=True)     # empreintes JSON des codes de secours restants
+    two_factor_enabled_at = Column(DateTime, nullable=True)
     orange_money = Column(String(20), nullable=True)
     # ─── CHANTIER RH (Commit 8.1) ───
     referred_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)

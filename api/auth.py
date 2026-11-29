@@ -48,6 +48,7 @@ def _user_out(user: User) -> dict:
         "phone_number": user.phone_number,
         "staff_function": user.staff_function,  # utilisé par admin.html
         "org_name": user.org_name,
+        "agent_event_id": user.agent_event_id,  # scanner : événement de l'agent
         "must_change_pin": bool(user.must_change_pin),  # PIN provisoire (staff) : écran de changement
     }
 
@@ -282,7 +283,15 @@ def me(current_user: User = Depends(get_current_user)):
         "must_change_pin": bool(current_user.must_change_pin),
         "is_active": current_user.is_active,
         "created_at": current_user.created_at,
+        "orange_money": current_user.orange_money,
+        "has_picture": bool(current_user.profile_picture),
     }
+
+
+@router.get("/auth/me/picture")
+def my_picture(current_user: User = Depends(get_current_user)):
+    """Photo de profil (data URL) : à part de /auth/me (taille), plus aucune copie en localStorage."""
+    return {"profile_picture": current_user.profile_picture or None}
 
 
 @router.put("/auth/me")

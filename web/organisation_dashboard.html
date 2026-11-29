@@ -94,7 +94,7 @@
         font-variation-settings: "FILL" 1;
       }
     </style>
-    <script src="auth-guard.js?v=20261129"></script>
+    <script src="auth-guard.js?v=2026112903"></script>
   </head>
   <body
     class="bg-gray-50 font-body text-on-surface antialiased pt-14 md:pt-20 flex flex-col min-h-screen"
@@ -1497,7 +1497,7 @@
     <!-- ✅ BOTTOM NAV MOBILE (md:hidden gérée dans la fonction) -->
     <div id="bottom-nav-mobile"></div>
     
-    <script src="bt-api.js?v=20261129"></script>
+    <script src="bt-api.js?v=2026112903"></script>
     <script src="pwa.js"></script>
     <script>
       let uploadedImageBase64 = "";
@@ -1537,7 +1537,8 @@
           return;
         }
 
-        user = btAuth.getUser() || {};
+        // Profil complet (email, Orange Money, photo) depuis l'API : rien n'est gardé dans le navigateur
+        user = await btAuth.loadProfile(true);
 
         const orgName =
           user.org_name || user.organization_name || "Mon Organisation";
@@ -3919,13 +3920,8 @@
         try {
           readAudienceFilters();
           const qs = buildAudienceQueryString();
-          const url = `${BT_API}/organizer/audience/export?${qs}`;
-          const token = btAuth.getToken();
-
-          const res = await fetch(url, {
-            method: "GET",
-            headers: { "Authorization": "Bearer " + token },
-          });
+          const res = await btFetchRaw("/organizer/audience/export?" + qs);
+          if (!res) return;
 
           if (!res.ok) {
             const data = await res.json().catch(() => ({}));

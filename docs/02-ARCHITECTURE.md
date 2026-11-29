@@ -204,10 +204,14 @@ aller-retour : `/auth/refresh` renvoie aussi le profil). Le cookie indicateur
 `ge_auth` (non HttpOnly, valeur = rôle seul, domaine `goevent.africa` en prod)
 dit qu'une session existe : garde de page et menus le lisent sans appel réseau.
 Renouvellement unique par onglet et verrou inter-onglets (`navigator.locks`).
-Un ancien jeton en `localStorage` d'un rôle de `BT_COOKIE_ROLES` est échangé
-contre le cookie au premier chargement puis effacé (aucune reconnexion).
-Lot 2 : back-office (`admin-login.html` se connecte en cookie ; admin et staff
-convertis). Fans, organisateurs, agents : ancien mode jusqu'au lot 3.
+Tous les écrans de connexion (`login.html`, `signup.html`, `admin-login.html`)
+ouvrent une session cookie ; un ancien jeton encore en `localStorage` est
+échangé contre le cookie au premier chargement puis effacé (aucune
+reconnexion). Profil complet des écrans de compte (email, Orange Money,
+photo) : `btAuth.loadProfile()` → `GET /auth/me` (+ `GET /auth/me/picture`),
+jamais mis en cache dans le navigateur. Scanner : l'identifiant du dernier
+événement contrôlé (`goevent_offline_last`) rejoint les listes hors ligne
+(purgées à la déconnexion et 48 h après l'événement) pour démarrer hors ligne.
 
 Durées : admin/staff 12 h ; agent 7 jours ; fans et organisateurs 7 jours
 d'inactivité, 30 jours au plus (7 jours en mode corps). `POST /auth/logout`

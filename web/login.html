@@ -104,7 +104,7 @@
         box-shadow: 0 10px 25px -5px rgba(0, 80, 44, 0.2);
       }
     </style>
-    <script src="auth-guard.js?v=20261129"></script>
+    <script src="auth-guard.js?v=2026112903"></script>
     <script>
         if (typeof requireGuest === "function") requireGuest();
         if (typeof showAuthMessage === "function") showAuthMessage();
@@ -420,7 +420,7 @@
       </div>
     </main>
 
-    <script src="bt-api.js?v=20261129"></script>
+    <script src="bt-api.js?v=2026112903"></script>
     <script src="pwa.js"></script>
     <script>
 
@@ -464,12 +464,13 @@
           var formattedPhone = phone.startsWith("+236")
             ? phone
             : "+236" + phone;
+          // Mode cookie : jeton de renouvellement en cookie HttpOnly, rien dans le navigateur.
           var responseData = await btApi.post("/auth/login", {
             phone_number: formattedPhone,
             pin_code: pin,
-          });
+          }, { headers: { "X-GoEvent-Auth": "cookie" } });
 
-          btAuth.save(responseData.access_token, responseData.refresh_token, responseData.user);
+          btAuth.setSession(responseData.access_token, responseData.user);
           btToast("Connexion réussie ! Redirection...");
 
           setTimeout(function () {
@@ -509,7 +510,7 @@
         const modal = document.getElementById("forgot-modal");
         const card = document.getElementById("forgot-card");
 
-        localStorage.removeItem("bt_reset_email");
+        try { sessionStorage.removeItem("goevent_reset_email"); } catch (e) {}
 
         // Animation de fermeture
         modal.classList.add("opacity-0");
@@ -541,7 +542,8 @@
           if (typeof btToast === "function")
             btToast("Code envoyé ! Vérifiez votre boîte mail.", "success");
 
-          localStorage.setItem("bt_reset_email", email);
+          // Reprise à l'étape 2 si l'onglet est rechargé (retour de l'appli mail) : onglet seulement
+          try { sessionStorage.setItem("goevent_reset_email", email); } catch (e) {}
 
           // On passe à l'étape 2
           document.getElementById("forgot-step-1").classList.add("hidden");
@@ -593,7 +595,7 @@
               "success",
             );
 
-          localStorage.removeItem("bt_reset_email");
+          try { sessionStorage.removeItem("goevent_reset_email"); } catch (e) {}
 
           closeForgotModal();
           
@@ -613,7 +615,8 @@
       }
       // NOUVEAU : Vérification de sauvegarde au chargement de la page
       document.addEventListener("DOMContentLoaded", () => {
-        const emailEnAttente = localStorage.getItem("bt_reset_email");
+        let emailEnAttente = null;
+        try { emailEnAttente = sessionStorage.getItem("goevent_reset_email"); } catch (e) {}
 
         if (emailEnAttente) {
           // On remplit le champ caché

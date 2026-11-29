@@ -55,8 +55,7 @@ const SENTRY_ENV_FE = /^(www\.)?goevent\.africa$/.test(window.location.hostname)
 //    ici) ; jeton d'accès et profil vivent EN MÉMOIRE seulement : rien dans le stockage du
 //    navigateur. Le cookie ge_auth (rôle, sans secret) indique qu'une session existe.
 //  « legacy » : ancien mode localStorage (bt_token / bt_refresh_token / bt_user), converti
-//    en cookie au premier chargement (btAuth.ready) pour les rôles de BT_COOKIE_ROLES.
-var BT_COOKIE_ROLES = ["admin", "staff"];   // lot 2 : back-office ; lot 3 : tous les rôles
+//    en cookie au premier chargement (btAuth.ready), quel que soit le rôle (lot 3).
 var _btMem = { token: null, user: null };
 var _btRefreshing = null, _btReady = null;
 var _btLast = { nav: null, bottom: null };
@@ -175,8 +174,7 @@ const btAuth = {
     if (_btReady) return _btReady;
     var m = btAuth.mode(), p;
     if (m === "legacy") {
-      var u = btAuth.getUser();
-      p = (u && BT_COOKIE_ROLES.indexOf(u.role) !== -1) ? _btUpgrade() : Promise.resolve(true);
+      p = _btUpgrade();
     } else if (m === "cookie") {
       p = _btMem.token ? Promise.resolve(true) : _btRefreshCookie().catch(function () { return true; });
     } else {
@@ -184,6 +182,22 @@ const btAuth = {
     }
     _btReady = p.then(function () { _btRerender(); return btAuth.getUser(); });
     return _btReady;
+  },
+
+  // Profil complet pour les écrans de compte (email, Orange Money, photo) : le profil de session
+  // est minimal et rien n'est gardé en cache dans le navigateur. Échec réseau → profil de session.
+  loadProfile: async function (withPicture) {
+    var u = Object.assign({}, (await btAuth.ready()) || btAuth.getUser() || {});
+    try {
+      var me = await btApi.get("/auth/me");
+      if (me) Object.assign(u, me);
+      if (withPicture && me && me.has_picture) {
+        var pic = await btApi.get("/auth/me/picture");
+        if (pic && pic.profile_picture) u.profile_picture = pic.profile_picture;
+      }
+    } catch (e) {}
+    btAuth.save(btAuth.getToken(), btAuth.getRefreshToken(), u);
+    return u;
   },
 
   logout: function () {
@@ -1450,6 +1464,7 @@ function btSimulatorPromo(variant) {
 
 console.log("[BT] bt-api.js v4 — Design Stitch");
 
-// Session existante : réhydratation (mode cookie) ou mise à niveau (ancien mode, rôles
-// BT_COOKIE_ROLES) dès le chargement ; menus re-rendus avec le profil complet.
+// Session existante : réhydratation (mode cookie) ou mise à niveau (ancien mode) dès le
+// chargement ; menus re-rendus avec le profil complet. Ancienne clé du PIN oublié : effacée.
+try { localStorage.removeItem("bt_reset_email"); } catch (e) {}
 if (btAuth.mode()) btAuth.ready();

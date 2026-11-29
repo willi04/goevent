@@ -103,7 +103,7 @@
         transform: scale(0.97);
       }
     </style>
-    <script src="auth-guard.js?v=20261129"></script>
+    <script src="auth-guard.js?v=2026112903"></script>
     <script>
         if (typeof requireGuest === "function") requireGuest();
         if (typeof showAuthMessage === "function") showAuthMessage();
@@ -434,7 +434,7 @@
       </div>
     </div>
 
-    <script src="bt-api.js?v=20261129"></script>
+    <script src="bt-api.js?v=2026112903"></script>
     <script src="pwa.js"></script>
     <script>
       // 1. Ajouter dynamiquement le champ "Organisation" sous le choix du rôle
@@ -562,11 +562,11 @@
         };
 
         try {
-          const data = await btApi.post("/auth/register", body);
+          // Mode cookie : jeton de renouvellement en cookie HttpOnly, rien dans le navigateur.
+          const data = await btApi.post("/auth/register", body, { headers: { "X-GoEvent-Auth": "cookie" } });
           btToast("Compte créé avec succès !");
 
-          // On sauvegarde le token secret
-          btAuth.save(data.access_token, data.refresh_token, data.user);
+          btAuth.setSession(data.access_token, data.user);
 
           // Redirection intelligente !
           setTimeout(() => {

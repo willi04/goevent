@@ -431,7 +431,11 @@ document.addEventListener("DOMContentLoaded", () => {
 - Appel API : `btApi.*` (JSON). Téléchargement (PDF, CSV, image) ou envoi
   `FormData` : `btFetchRaw(path, opts)` — jamais `fetch(BT_API + …)` avec un
   en-tête `Authorization` fait main (pas de renouvellement sur 401).
-- Une page qui affiche le profil à l'ouverture fait `const user = await btAuth.ready()`.
+- Une page qui affiche le profil à l'ouverture fait `const user = await btAuth.ready()` ;
+  écran de compte (email, Orange Money, photo) : `await btAuth.loadProfile(true)`.
+- Seules données d'authentification hors mémoire : le cookie HttpOnly (illisible
+  par le JS) et l'indicateur `ge_auth` (rôle). L'email du « PIN oublié » vit en
+  `sessionStorage` (onglet) le temps de saisir le code.
 - Toute modification de `bt-api.js`, `auth-guard.js` ou `cms.js` change leur
   `?v=` dans toutes les pages **et** dans `APP_SHELL` de `sw.js` (+ `APP_VERSION`) :
   le service worker sert les scripts en stale-while-revalidate.

@@ -13,7 +13,18 @@
 // Source unique : btAuth (bt-api.js), qui gère l'ancien mode (localStorage) et le mode cookie
 // (rien en stockage : rôle lu dans l'indicateur ge_auth, profil en mémoire après btAuth.ready()).
 function _agUser() {
-    return (typeof btAuth !== "undefined" && btAuth.isLogged()) ? btAuth.getUser() : null;
+    if (typeof btAuth !== "undefined") return btAuth.isLogged() ? btAuth.getUser() : null;
+    // Appel avant bt-api.js (requireGuest dans le <head> des pages de connexion) : lecture directe
+    try {
+        if (localStorage.getItem("bt_refresh_token")) return JSON.parse(localStorage.getItem("bt_user") || "null");
+    } catch (e) {}
+    const m = document.cookie.match(/(?:^|;\s*)ge_auth=([^;]*)/);
+    return m && m[1] ? { role: decodeURIComponent(m[1]) } : null;
+}
+
+function _agLegacyToken() {
+    if (typeof btAuth !== "undefined") return btAuth.mode() === "legacy" ? (btAuth.getToken() || "") : null;
+    try { return localStorage.getItem("bt_refresh_token") ? (localStorage.getItem("bt_token") || "") : null; } catch (e) { return null; }
 }
 
 function requireAuth(allowedRoles = null, redirectTo = "login.html") {
@@ -41,8 +52,8 @@ function requireAuth(allowedRoles = null, redirectTo = "login.html") {
  */
 function requireGuest(redirectTo = null) {
     const user = _agUser();
-    const legacy = typeof btAuth !== "undefined" && btAuth.mode() === "legacy";
-    const token = legacy ? btAuth.getToken() : null;
+    const token = _agLegacyToken();          // null = mode cookie ; chaîne = ancien mode
+    const legacy = token !== null;
 
     if (user && (!legacy || (token && !_isTokenExpired(token)))) {
         const dest = redirectTo || _getDashboardByRole(user.role);

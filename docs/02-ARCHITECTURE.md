@@ -39,7 +39,7 @@ toute personne qui va modifier le code ou évaluer sa qualité structurelle.
 |---|---|---|
 | NGSER | Agrégateur Orange Money (paiement entrant et retrait sortant) | Oui |
 | Sentry | Capture des erreurs backend et frontend | Non |
-| GitHub Actions | Cron de réconciliation paiements toutes les 5 minutes | Oui |
+| GitHub Actions | Tests API à chaque push (`tests.yml`), contrôle des assets front (`front-assets.yml`), secours du cron de réconciliation | Oui |
 | Neon | Hébergement PostgreSQL managé | Oui |
 
 ## Pourquoi cette stack
@@ -78,7 +78,9 @@ une responsabilité unique.
 goevent/
 ├── main.py                  # Point d'entrée FastAPI, montage routeurs
 ├── requirements.txt         # Dépendances Python
-├── seed.py                  # Script de peuplement de données de test
+├── requirements-dev.txt     # Outils de test (pytest)
+├── pytest.ini               # Configuration pytest (dossier tests/)
+├── seed.py                  # Script de peuplement de données de test (obsolète)
 │
 ├── api/                     # Routeurs HTTP, un fichier par domaine
 ├── core/                    # Logique transverse partagée
@@ -94,8 +96,9 @@ goevent/
 │   ├── pwa.js, sw.js        # Service worker PWA
 │   └── manifest.json        # Manifeste PWA
 │
+├── tests/                   # Tests API pytest (PostgreSQL local), matrice d'accès figée
 ├── docs/                    # Cette documentation
-└── .github/workflows/       # GitHub Actions (cron réconciliation)
+└── .github/workflows/       # GitHub Actions (tests, assets front, secours réconciliation)
 ```
 
 ### Le dossier `api/`

@@ -168,6 +168,28 @@ Cette règle centralise les changements de politique de permission dans
 un seul fichier, permet l'audit sécurité, et évite les incohérences
 entre routes.
 
+**Contrôle automatique** (`tests/test_acces_routes.py`, CI) :
+
+- `tests/acces_routes.txt` fige la garde de chaque route (`public`,
+  `optionnel`, `connecte`, `admin`, `equipe:<fonctions>`). Route ajoutée ou
+  garde modifiée → la CI échoue tant que le fichier n'est pas régénéré
+  (`UPDATE_ACCES=1 python -m pytest tests/test_acces_routes.py`) ; le diff
+  du fichier se relit comme un changement de sécurité.
+- Toute route `/admin` porte `get_current_admin` ou
+  `require_staff_function(...)`. Exceptions listées et justifiées dans
+  `ADMIN_HORS_GARDE`.
+- Chaque route gardée est réellement appelée sans jeton, par un fan
+  (back-office) et par chaque fonction staff non autorisée : seuls 401 et
+  403 passent.
+
+### Tests
+
+Tout patch backend ajoute ou adapte ses tests dans `tests/` (pytest,
+`tests/helpers.py` pour les comptes, la connexion 2FA comprise, et les
+lectures en base). Un correctif de sécurité arrive avec le test qui
+échouait avant lui. Valeurs factices uniquement : jamais de vraie clé, de
+vrai numéro ni de donnée de production dans `tests/`.
+
 ### Codes de statut HTTP
 
 Le choix du code d'erreur porte du sens et est vérifié en revue :

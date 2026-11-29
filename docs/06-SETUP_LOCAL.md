@@ -53,6 +53,29 @@ un compte existant :
 UPDATE users SET role = 'admin' WHERE phone_number = '+236XXXXXXXX';
 ```
 
+## Tests automatisés
+
+```bash
+pip install -r requirements-dev.txt
+createdb goevent_test
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/goevent_test python -m pytest
+```
+
+- Les tests écrivent en base : `tests/conftest.py` **refuse** toute
+  `DATABASE_URL` qui ne vise pas `localhost`, `127.0.0.1` ou le service
+  `postgres` de la CI. Jamais Neon, jamais la production.
+- Clés imposées par `conftest.py` (valeurs factices, dépôt public) : elles
+  priment sur le `.env` ; NGSER pointe vers un port fermé, e-mails et Sentry
+  coupés. Aucun appel sortant.
+- Base neuve conseillée à chaque passage (`dropdb goevent_test && createdb
+  goevent_test`) ; les tables sont créées à l'import de `main.py`.
+- Même suite sur GitHub Actions à chaque push et pull request
+  (`.github/workflows/tests.yml`, PostgreSQL 16 éphémère).
+- `tests/acces_routes.txt` fige la garde de chaque route. Après un ajout de
+  route ou un changement de garde : `UPDATE_ACCES=1 python -m pytest
+  tests/test_acces_routes.py`, relire le diff, commiter le fichier avec le
+  code (`docs/05-CONVENTIONS.md`, « Vérifications d'accès »).
+
 ## Tester le paiement
 
 Uniquement avec les identifiants **sandbox** NGSER

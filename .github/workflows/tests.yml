@@ -1,0 +1,44 @@
+name: Tests API — sessions, 2FA, flux d'argent, matrice d'accès
+
+# Base PostgreSQL éphémère propre au job : les tests écrivent en base, jamais sur Neon
+# (tests/conftest.py refuse toute DATABASE_URL non locale). Aucun secret GitHub utilisé :
+# les clés sont des valeurs factices définies dans tests/conftest.py.
+on:
+  push:
+    paths-ignore: ["web/**", "docs/**", "tools/front/**", "**/*.md"]
+  pull_request:
+    paths-ignore: ["web/**", "docs/**", "tools/front/**", "**/*.md"]
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: goevent_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/goevent_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Dépendances
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Tests
+        run: python -m pytest

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from datetime import datetime
 from core.database import get_db
-from core.security import get_current_user, log_security_event
+from core.security import log_security_event
 from core.auth_sessions import revoke_all
 from core.ngser import create_withdrawal_session
 from core.limiter import limiter
@@ -24,6 +24,7 @@ from models.partner import PartnerRequest, CancellationRequest
 
 from core.permissions import (
     get_current_admin,
+    normalize_role,
     require_staff_function,
 )
 
@@ -42,20 +43,15 @@ def diag_client_ip(request: Request, admin: User = Depends(get_current_admin)):
 
 @router.get("/admin/global-stats")
 def admin_global_stats(db: Session = Depends(get_db),
-                       current_user: User = Depends(get_current_user)):
+                       current_user: User = Depends(require_staff_function("commercial", "cm", "designer"))):
     """
     Stats dashboard. Filtre selon profil (admin / commercial / cm / designer).
     Refuse fan/organizer/agent.
     Renvoie uniquement les champs autorisés pour le profil.
     Le frontend affiche dynamiquement les cartes correspondantes.
     """
-    role = current_user.role
+    role = normalize_role(current_user.role)
     fn = current_user.staff_function
-
-    if role not in ("admin", "staff"):
-        raise HTTPException(403, "Accès refusé")
-    if role == "staff" and fn not in ("commercial", "cm", "designer"):
-        raise HTTPException(403, "Profil staff non reconnu")
 
     # Imports locaux pour éviter les cycles
     from models.cms import HomepageContent
@@ -299,10 +295,7 @@ async def validate_payout(request: Request, payout_id: int, db: Session = Depend
 
 # ── ANNULATIONS ─────────────────────────────────────────────────
 @router.get("/admin/cancellations")
-def get_admin_cancellations(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    if current_user.role != "admin":
-        raise HTTPException(403, "Accès refusé")
-
+def get_admin_cancellations(db: Session = Depends(get_db), current_user: User = Depends(get_current_admin)):
     requests = db.query(CancellationRequest).order_by(CancellationRequest.created_at.desc()).all()
     return [{
         "id": r.id,

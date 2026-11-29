@@ -62,13 +62,22 @@ Variables utiles : `ENV` (`development` en local), `HASHIDS_SALT`, `RECONCILE_SE
 
 Le frontend (`web/`) est statique : il peut être servi par n’importe quel serveur local (port 5500 autorisé en développement).
 
+Tests (PostgreSQL local et jetable, jamais Neon) :
+
+```bash
+pip install -r requirements-dev.txt
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/goevent_test python -m pytest
+```
+
+Ils tournent aussi sur GitHub Actions à chaque push (`.github/workflows/tests.yml`) : sessions, double authentification, flux d’argent, matrice d’accès route × rôle.
+
 ## Analyse des données
 
 Les données de la phase de test ont été nettoyées et analysées en SQL dans un dépôt dédié : [goevent-analytics-sql](https://github.com/willi04/goevent-analytics-sql) (qualité des données, table de faits, fonctions fenêtre, CTE).
 
 ## Limites et prochaines étapes
 
-- Ajouter des tests automatisés, en priorité sur le flux de paiement.
+- Étendre les tests automatisés aux parcours navigateur (achat, scan, back-office).
 - Passer en production avec les clés NGSER réelles, après recette complète.
 - Préparer un entrepôt analytique (schéma en étoile) alimenté par la base de production.
 

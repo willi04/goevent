@@ -1,0 +1,2 @@
+# Outils de test (CI et poste local) — en plus de requirements.txt
+pytest==9.2.0

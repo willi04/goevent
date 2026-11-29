@@ -21,6 +21,7 @@ from api import (
     promo_codes, audience, cms, zones, invitations, invitation_catalog, quotes, admin_events,
 )
 from api import staff as staff_router
+from api import sessions as sessions_router
 
 import os
 import sentry_sdk
@@ -38,14 +39,16 @@ def _sentry_before_send(event, hint):
     # Retire le body des requêtes auth (PIN, password, refresh token)
     if event.get("request"):
         url = event["request"].get("url", "")
-        if any(s in url for s in ["/auth/login", "/auth/register", "/auth/pin", "/auth/reset", "/auth/refresh"]):
+        if any(s in url for s in ["/auth/login", "/auth/register", "/auth/pin", "/auth/reset", "/auth/refresh",
+                                   "/auth/logout"]):
             event["request"]["data"] = "[FILTERED — auth endpoint]"
         # Retire les cookies et headers Authorization si présents
         if "headers" in event["request"]:
             headers = event["request"]["headers"]
             if isinstance(headers, dict):
-                headers.pop("Authorization", None)
-                headers.pop("Cookie", None)
+                for k in list(headers):
+                    if k.lower() in ("authorization", "cookie"):
+                        headers.pop(k, None)
     return event
 
 if SENTRY_DSN:
@@ -105,7 +108,7 @@ app.add_middleware(
     allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
-    allow_headers=["Authorization", "Content-Type", "Accept"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-GoEvent-Auth"],
     expose_headers=["Content-Length"],
     max_age=600,
 )
@@ -115,6 +118,7 @@ app.add_middleware(
 
 # Routeurs
 app.include_router(auth.router)
+app.include_router(sessions_router.router)
 app.include_router(events.router)
 app.include_router(tickets.router)
 app.include_router(agent.router)

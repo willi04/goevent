@@ -1,6 +1,6 @@
 """
 core/security.py
-Hash PIN, JWT (access + refresh), dépendances d'authentification, gestion de session.
+Hash PIN, JWT d'accès (claim sid), dépendances d'authentification. Sessions : core/auth_sessions.py.
 """
 from datetime import datetime, timedelta
 
@@ -59,111 +59,48 @@ def log_security_event(
 
 
 # ── JWT ─────────────────────────────────────────────────────────
-def create_access_token(user_id: int, role: str) -> str:
-    return jwt.encode(
-        {
-            "sub": str(user_id),
-            "role": role,
-            "type": "access",
-            "iat": datetime.utcnow(),
-            "exp": datetime.utcnow() + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
-        },
-        settings.SECRET_KEY,
-        algorithm=settings.ALGORITHM,
-    )
-
-
-def create_refresh_token(user_id: int, role: str) -> str:
-    return jwt.encode(
-        {
-            "sub": str(user_id),
-            "role": role,
-            "type": "refresh",
-            "iat": datetime.utcnow(),
-            "exp": datetime.utcnow() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
-        },
-        settings.SECRET_KEY,
-        algorithm=settings.ALGORITHM,
-    )
-
-
-# ── SESSION MANAGER ─────────────────────────────────────────────
-class SessionManager:
-    def __init__(self, db: Session):
-        self.db = db
-
-    def get_client_ip(self, request: Request) -> str:
-        # Même source que le rate limiter (core.client_ip, CLIENT_IP_STRATEGY).
-        from core.client_ip import client_ip
-        return client_ip(request)
-
-    def verify_session(self, user_id: int, request: Request) -> bool:
-        """
-        Détecte changement d'IP suspect (vol de token).
-        Tolérant aux changements wifi↔4G en RCA : on bloque uniquement si
-        2 IPs différentes apparaissent dans la même seconde (signe de session
-        clonée en parallèle), pas si l'utilisateur change simplement de réseau.
-        """
-        current_ip = self.get_client_ip(request)
-        if not current_ip:
-            return True
-
-        # On regarde les 2 derniers logs (pas seulement le dernier)
-        recent_logs = (
-            self.db.query(SecurityLog)
-            .filter(SecurityLog.user_id == user_id, SecurityLog.ip_address.isnot(None))
-            .order_by(SecurityLog.created_at.desc())
-            .limit(2)
-            .all()
-        )
-
-        if not recent_logs:
-            return True
-
-        last_log = recent_logs[0]
-        if last_log.ip_address == current_ip:
-            return True
-
-        # IP différente : on bloque UNIQUEMENT si on voit 2 IPs distinctes
-        # dans une fenêtre <1 seconde (session clonée)
-        time_since_last = (datetime.utcnow() - last_log.created_at).total_seconds()
-        if time_since_last < 1:
-            return False
-
-        # Sinon : juste un changement de réseau, on log mais on laisse passer
-        log_security_event(
-            self.db, "ip_change", request, user_id,
-            f"IP changée: {last_log.ip_address} -> {current_ip} ({int(time_since_last)}s)",
-        )
-        return True
+def create_access_token(user_id: int, role: str, sid: str = None) -> str:
+    """Jeton d'accès 15 min. `sid` = session serveur (core/auth_sessions.py) : la révoquer
+    coupe ce jeton immédiatement. Le renouvellement n'est plus un JWT (jeton opaque)."""
+    claims = {
+        "sub": str(user_id),
+        "role": role,
+        "type": "access",
+        "iat": datetime.utcnow(),
+        "exp": datetime.utcnow() + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+    }
+    if sid:
+        claims["sid"] = sid
+    return jwt.encode(claims, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
 # ── DÉPENDANCES AUTH ────────────────────────────────────────────
+# Plus d'heuristique d'IP (ancien SessionManager : 1 lecture security_logs + écritures
+# ip_change à chaque requête, faux 401 sur alternance IPv4/IPv6, aucune protection contre
+# un jeton volé) : la session serveur (claim sid) fait foi.
 def get_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db: Session = Depends(get_db),
 ) -> User:
+    from core.auth_sessions import check_access
     if not credentials:
         raise HTTPException(status_code=401, detail="Token manquant")
     try:
         payload = jwt.decode(credentials.credentials, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        if payload.get("type") != "access":
-            raise HTTPException(status_code=401, detail="Type de token invalide.")
-
-        user_id = int(payload.get("sub"))
-        user = db.query(User).filter(User.id == user_id).first()
-
-        if not user or not user.is_active:
-            raise HTTPException(status_code=401, detail="Utilisateur introuvable ou inactif")
-
-        session_mgr = SessionManager(db)
-        if not session_mgr.verify_session(user.id, request):
-            raise HTTPException(status_code=401, detail="Changement d'IP suspect.")
-
-        return user
     except JWTError:
         raise HTTPException(status_code=401, detail="Token expiré ou invalide")
+    if payload.get("type") != "access":
+        raise HTTPException(status_code=401, detail="Type de token invalide.")
+    try:
+        user_id = int(payload.get("sub"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Token expiré ou invalide")
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user or not user.is_active:
+        raise HTTPException(status_code=401, detail="Utilisateur introuvable ou inactif")
+    request.state.sid = check_access(db, payload, user)
+    return user
 
 
 def get_optional_user(
@@ -172,12 +109,16 @@ def get_optional_user(
 ) -> User | None:
     if not credentials:
         return None
+    from core.auth_sessions import check_access
     try:
         payload = jwt.decode(credentials.credentials, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        # Refusait pas les refresh tokens (7j) ni les comptes désactivés.
+        # Refuse les jetons non « access », les comptes désactivés et les sessions révoquées.
         if payload.get("type") != "access":
             return None
         user = db.query(User).filter(User.id == int(payload["sub"])).first()
-        return user if (user and user.is_active) else None
-    except (JWTError, KeyError, ValueError):
+        if not (user and user.is_active):
+            return None
+        check_access(db, payload, user)
+        return user
+    except (JWTError, KeyError, ValueError, TypeError, HTTPException):
         return None

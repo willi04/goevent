@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from core.database import get_db
 from core.security import get_current_user, log_security_event
+from core.auth_sessions import revoke_all
 from models.event import Event
 from models.ticket import Ticket
 from models.user import User
@@ -56,6 +57,7 @@ def delete_agent_account(db: Session = Depends(get_db), current_user: User = Dep
         current_user.is_active = False
         current_user.agent_event_id = None
         db.commit()
+        revoke_all(db, current_user.id, "deactivated")
         log_security_event(db, "agent_deactivated", None, current_user.id,
                            f"Agent {current_user.full_name} désactivé (historique préservé)")
         return {"message": "Compte agent désactivé. Historique conservé pour la traçabilité."}

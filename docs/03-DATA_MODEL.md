@@ -26,6 +26,9 @@ définies dans `core/migrations.py` et exécutées au démarrage du backend.
 | `users` | `user.py` | Identité unique de tous les rôles |
 | `security_logs` | `user.py` | Journalisation des actions sensibles |
 | `password_resets` | `user.py` | Codes temporaires de réinitialisation PIN |
+| `auth_sessions` | `auth_session.py` | Sessions de connexion (une par appareil), claim `sid` des jetons d'accès |
+| `auth_refresh_tokens` | `auth_session.py` | Jetons de renouvellement (sha256 uniquement), rotation |
+| `auth_revocations` | `auth_session.py` | Date avant laquelle tout ancien JWT sans session est refusé |
 | `events` | `event.py` | Événements publiés par les organisateurs |
 | `tickets` | `ticket.py` | Billets réservés ou payés |
 | `payments` | `payment.py` | Traces des paiements NGSER (audit) |
@@ -327,6 +330,28 @@ Journalisation des actions sensibles alimentée par la fonction
 via `GET /admin/security-logs`. Événements typés par `event_type` :
 `login_success`, `login_failed`, `password_reset_requested`,
 `payout_validated`, etc.
+
+### `auth_sessions`, `auth_refresh_tokens`, `auth_revocations` (sessions)
+
+Créées par `create_all` (aucune colonne ajoutée à `users`). Ne pas confondre
+avec `event_sessions` (séances d'un événement privé).
+
+- `auth_sessions` : `id` (chaîne aléatoire = claim `sid`), `user_id` (FK
+  `ON DELETE CASCADE` : un agent supprimé emporte ses sessions), `role` (rôle à
+  l'ouverture ; s'il change, la session est refusée), `mode` (`body` | `cookie`),
+  `amr` (`pin`, réservé 2FA), `created_at`, `last_used_at`, `idle_expires_at`,
+  `absolute_expires_at`, `revoked_at` + `revoked_reason` (`logout`,
+  `pin_changed`, `pin_reset`, `admin_pin_reset`, `deactivated`, `agent_*`,
+  `refresh_reuse`, `admin_revoke*`, `user_revoke_others`), `ip`, `user_agent`.
+  Index `user_id`. Purge : sessions d'un compte expirées depuis plus de 30 j,
+  supprimées à sa connexion suivante.
+- `auth_refresh_tokens` : `token_hash` (sha256, PK), `session_id` (FK CASCADE,
+  index), `used_at` (déjà tourné), `replaced_by`.
+- `auth_revocations` : `user_id` (PK, FK CASCADE), `not_before` — posée par
+  `revoke_all` ; tout jeton sans session émis avant est refusé.
+
+Invariant : tout changement d'identifiant (PIN, reset, désactivation,
+réattribution d'un agent) appelle `core.auth_sessions.revoke_all`.
 
 ### `audience_export_logs`
 

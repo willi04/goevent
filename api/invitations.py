@@ -37,6 +37,7 @@ from core.limiter import PUBLIC_IP_CEILING, hit_or_429, limiter, path_token_key,
 from core.permissions import (can_send_invitations, get_current_admin, is_admin, normalize_role, require_staff_function,
                               sees_all_sales)
 from core.security import get_current_user, hash_pin, log_security_event
+from core.auth_sessions import revoke_all
 from models.event import Event
 from models.invitation import (
     EventGuest, EventSession, GuestCheckin, InvDesignMedia, InvitationDesign, InvModele, InvModeleCadre, InvitationPack,
@@ -1374,6 +1375,7 @@ def admin_add_agent(request: Request, event_id: int, data: AgentIn, db: Session 
         raise HTTPException(400, "Ce numéro est déjà utilisé par un autre type de compte.")
     if u and u.is_active and u.agent_event_id not in (None, ev.id) and u.org_name != "GoEvent":
         raise HTTPException(400, "Ce numéro appartient déjà à l'agent d'un autre organisateur.")
+    reassigned = u is not None
     if u:
         u.full_name, u.pin_hash, u.org_name, u.agent_event_id = data.full_name.strip(), hash_pin(data.pin_code), org, ev.id
         u.role, u.is_active, u.failed_login_attempts, u.locked_until = "agent", True, 0, None
@@ -1382,6 +1384,8 @@ def admin_add_agent(request: Request, event_id: int, data: AgentIn, db: Session 
                  agent_event_id=ev.id, pin_hash=hash_pin(data.pin_code), is_active=True)
         db.add(u)
     db.commit()
+    if reassigned:
+        revoke_all(db, u.id, "agent_reassigned")   # nouveau PIN : le téléphone précédent est déconnecté
     log_security_event(db, "invitation_agent_assigned", request, user.id, "agent %d → event %d" % (u.id, ev.id))
     return {"id": u.id, "full_name": u.full_name, "phone_number": u.phone_number}
 
@@ -1396,6 +1400,7 @@ def admin_remove_agent(request: Request, event_id: int, agent_id: int, db: Sessi
         raise HTTPException(404, "Agent introuvable")
     u.is_active, u.agent_event_id = False, None
     db.commit()
+    revoke_all(db, u.id, "agent_removed")
     log_security_event(db, "invitation_agent_removed", request, user.id, "agent %d (event %d)" % (u.id, ev.id))
     return {"removed": agent_id}
 

@@ -15,6 +15,7 @@ from core.database import get_db
 from core.limiter import limiter
 from core.sales_docs import welcome_text
 from core.security import hash_pin, verify_pin, log_security_event, get_current_user
+from core.auth_sessions import revoke_all
 from core.permissions import (
     get_current_admin,
     normalize_role,
@@ -293,6 +294,7 @@ def delete_staff(
     
     staff.is_active = False
     db.commit()
+    revoke_all(db, staff.id, "deactivated")
     
     log_security_event(
         db, "staff_deactivated", request, admin.id,
@@ -326,6 +328,7 @@ def reset_staff_pin(
     staff.failed_login_attempts = 0
     staff.locked_until = None
     db.commit()
+    revoke_all(db, staff.id, "admin_pin_reset")   # l'ancien PIN ne laisse aucune session ouverte
     
     log_security_event(
         db, "staff_pin_reset", request, admin.id,

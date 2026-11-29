@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from core.database import get_db
 from core.limiter import limiter
 from core.security import get_current_user, log_security_event, hash_pin
+from core.auth_sessions import revoke_all
 from models.event import Event
 from models.ticket import Ticket
 from models.user import User
@@ -242,6 +243,7 @@ def create_agent(agent: AgentCreate, db: Session = Depends(get_db),
             existing_user.failed_login_attempts = 0
             existing_user.locked_until = None
             db.commit()
+            revoke_all(db, existing_user.id, "agent_reactivated")   # nouveau PIN : anciennes sessions closes
 
             log_security_event(db, "agent_reactivated", None, current_user.id,
                                f"Agent {existing_user.full_name} ({existing_user.phone_number}) réactivé pour event {event.id}")
@@ -331,8 +333,10 @@ def delete_agent(agent_id: int, db: Session = Depends(get_db),
         agent.is_active = False
         agent.agent_event_id = None
     else:
-        db.delete(agent)
+        db.delete(agent)          # sessions supprimées en cascade (FK ondelete CASCADE)
     db.commit()
+    if has_cash_history:
+        revoke_all(db, agent_id, "agent_removed")
     log_security_event(db, "agent_removed", None, current_user.id,
                        f"Agent {agent_id} retiré ({'désactivé' if has_cash_history else 'supprimé'})")
     return {"message": "Agent supprimé avec succès"}

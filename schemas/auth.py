@@ -17,7 +17,8 @@ class Token(BaseModel):
 
 
 class RefreshTokenRequest(BaseModel):
-    refresh_token: str
+    # Absent quand le jeton vient du cookie HttpOnly (front lot 2+).
+    refresh_token: Optional[str] = Field(None, max_length=2000)
 
 
 class UserRegister(BaseModel):

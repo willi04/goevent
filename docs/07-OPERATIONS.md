@@ -88,8 +88,11 @@ Liste complète et commentée : `.env.example`. Points critiques :
   ⚠️ Le **changer** invalide tous les slugs existants (`/e/<slug>`, liens
   de partage et liens promo déjà diffusés). Le fixer une fois, avant le
   lancement public, puis ne plus y toucher.
-- `SECRET_KEY` : la changer déconnecte tous les utilisateurs (JWT
-  invalidés). Rotation immédiate en cas de fuite.
+- `SECRET_KEY` : la changer invalide les jetons d'accès (15 min) et les
+  anciens JWT de renouvellement, mais **pas** les sessions (jetons de
+  renouvellement opaques) : elles renouvellent avec la nouvelle clé. Pour
+  déconnecter tout le monde, révoquer les sessions (§ Fuite de secret).
+  Rotation immédiate en cas de fuite.
 
 ## Déploiement
 
@@ -481,11 +484,27 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
 `payout_phone_changed` (numéro de destination des fonds modifié),
 `scan_forbidden` (tentative de scan hors de son event), `account_locked`,
 `login_failed`, `free_ticket`, `agent_removed`.
+Sessions : `logout`, `sessions_revoked` (changement / réinitialisation de
+PIN, « autres appareils »), `refresh_reuse_detected` (jeton de
+renouvellement réutilisé hors fenêtre de grâce : vol probable ou bug
+client — la session est déjà révoquée), `session_revoked_by_admin`,
+`sessions_revoked_by_admin`.
+
+**Fermer les sessions d'un compte** (téléphone perdu, départ d'un employé) :
+`POST /admin/users/{id}/sessions/revoke-all` (admin), ou désactiver le compte.
+Liste : `GET /admin/users/{id}/sessions`. Écran au back-office : lot 4.
+
+```sql
+-- Sessions actives par rôle
+SELECT s.role, s.mode, count(*) FROM auth_sessions s
+WHERE s.revoked_at IS NULL AND s.absolute_expires_at > now() AND s.idle_expires_at > now()
+GROUP BY 1, 2 ORDER BY 1, 2;
+```
 
 ```sql
 SELECT created_at, event_type, user_id, ip_address, details
 FROM security_logs
-WHERE event_type IN ('payout_ambiguous','payout_phone_changed','scan_forbidden','account_locked')
+WHERE event_type IN ('payout_ambiguous','payout_phone_changed','scan_forbidden','account_locked','refresh_reuse_detected')
   AND created_at > now() - interval '7 days'
 ORDER BY created_at DESC;
 ```
@@ -591,7 +610,10 @@ ajouter une nouvelle entrée corrective en fin de liste.
 ### Fuite de secret
 
 1. Révoquer / changer immédiatement la valeur (Render, Google, NGSER).
-2. `SECRET_KEY` changée ⇒ tous les utilisateurs devront se reconnecter.
+2. `SECRET_KEY` changée ⇒ jetons d'accès invalidés. Si les sessions elles-mêmes
+   sont en cause (fuite de base, vol de jetons), les révoquer toutes, à la main
+   sur Neon : `UPDATE auth_sessions SET revoked_at = now(), revoked_reason = 'incident'
+   WHERE revoked_at IS NULL;` ⇒ tout le monde se reconnecte.
 3. Le repo est public : un secret commité doit être considéré comme
    compromis même après suppression du fichier ; réécrire l'historique
    n'annule pas l'exposition (forks, caches), la rotation si.

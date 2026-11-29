@@ -178,11 +178,33 @@ sont décrits ici en synthèse et détaillés dans leurs documents spécifiques.
 L'utilisateur s'inscrit avec son numéro de téléphone et un code PIN à 6
 chiffres. Le numéro de téléphone est l'identifiant unique de connexion.
 L'email est optionnel mais conseillé pour la récupération de PIN. Après
-inscription, un couple JWT d'accès (15 min) + refresh token (7 jours) est retourné et stocké
-côté client dans `localStorage`. Toutes les requêtes authentifiées
-envoient le JWT dans l'en-tête `Authorization: Bearer <token>`. En cas
-de réponse 401, le client tente automatiquement un refresh transparent
-via la route `POST /auth/refresh` et rejoue la requête.
+inscription, une **session serveur** est ouverte (`auth_sessions`,
+`core/auth_sessions.py`) et le client reçoit un JWT d'accès de 15 min
+portant l'identifiant de session (`sid`) + un jeton de renouvellement
+**opaque** (seul son sha256 est stocké en base). Toutes les requêtes
+authentifiées envoient le JWT dans l'en-tête `Authorization: Bearer <token>` ;
+`get_current_user` refuse un jeton dont la session est révoquée ou expirée
+(révocation immédiate). En cas de réponse 401, le client tente un refresh
+transparent via `POST /auth/refresh` et rejoue la requête.
+
+Transport du jeton de renouvellement :
+- **corps JSON** (front actuel, `localStorage`) : jeton non tourné, session
+  plafonnée à 7 jours ;
+- **cookie** `__Secure-ge_rt` (`HttpOnly; Secure; SameSite=Strict; Path=/auth`,
+  posé par l'API quand le client envoie `X-GoEvent-Auth: cookie`) : rotation à
+  chaque renouvellement, fenêtre de grâce de 60 s (réponse perdue, deux
+  onglets), réutilisation au-delà = session révoquée (`refresh_reuse_detected`).
+  `Origin` doit être dans la liste CORS et l'en-tête `X-GoEvent-Auth` présent
+  (anti-CSRF) sur toute route qui lit ou pose le cookie.
+
+Durées : admin/staff 12 h ; agent 7 jours ; fans et organisateurs 7 jours
+d'inactivité, 30 jours au plus (7 jours en mode corps). `POST /auth/logout`
+ferme la session. Changement de PIN : les autres sessions sont fermées ;
+réinitialisation du PIN, reset du PIN staff, désactivation, réattribution
+d'un agent : toutes. Les anciens JWT de renouvellement (avant les sessions)
+restent acceptés jusqu'à leur expiration et sont rattachés à une session au
+premier usage. La future 2FA s'insère dans `api/auth.py::_issue`, avant
+l'ouverture de la session (colonne `amr`).
 
 ### Flux 2 : Achat d'un billet
 
@@ -576,7 +598,8 @@ l'exemple de `POST /payment/initiate-ngser`.
 4. FastAPI valide le body contre `PaymentConfirm`, retournant 422 si la
    validation échoue.
 5. La dépendance `get_current_user` (de `core/security.py`) décode le JWT,
-   charge l'utilisateur depuis la base, retourne 401 si invalide.
+   charge l'utilisateur depuis la base, vérifie sa session (`sid`,
+   `core/auth_sessions.check_access`), retourne 401 si invalide.
 6. La fonction de route s'exécute : verrouille l'événement, vérifie les
    places disponibles, applique le code promo éventuel, crée le ticket et
    le payment record, incrémente `seats_sold`, commit. Puis appelle NGSER

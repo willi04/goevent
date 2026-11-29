@@ -1,6 +1,7 @@
 from core.database import Base
 
 from models.user import User, SecurityLog, PasswordReset
+from models.auth_session import AuthSession, AuthRefreshToken, AuthRevocation
 from models.event import Event
 from models.refund import RefundRequest
 from models.ticket import Ticket
@@ -22,6 +23,7 @@ from models.invitation_quote import InvitationQuote, InvitationQuoteCounter
 __all__ = [
     "Base",
     "User", "SecurityLog", "PasswordReset",
+    "AuthSession", "AuthRefreshToken", "AuthRevocation",
     "Event", "Ticket",
     "Payment", "PayoutRequest",
     "Favorite", "Follower", "Feedback",

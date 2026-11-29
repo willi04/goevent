@@ -63,10 +63,21 @@ const btAuth = {
   },
   
   logout() {
+    // Ferme la session côté serveur (jeton révoqué) puis quitte la page : 2 s au plus
+    // (réseau faible ou coupé : la déconnexion locale a lieu quand même).
+    var rt = null;
+    try { rt = localStorage.getItem("bt_refresh_token"); } catch (e) {}
     localStorage.removeItem("bt_token");
     localStorage.removeItem("bt_refresh_token");
     localStorage.removeItem("bt_user");
-    window.location.href = "index.html";
+    var leave = function () { window.location.href = "index.html"; };
+    if (!rt) return leave();
+    var done = false, go = function () { if (!done) { done = true; leave(); } };
+    setTimeout(go, 2000);
+    // text/plain (pas d'en-tête) = requête CORS simple, sans préflight : avec keepalive, elle part
+    // même si la page appelante navigue aussitôt (logout() du tableau organisateur, scanner).
+    fetch(BT_API + "/auth/logout", { method: "POST", keepalive: true,
+      body: JSON.stringify({ refresh_token: rt }) }).then(go, go);
   },
 };
 

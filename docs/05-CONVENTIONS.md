@@ -235,6 +235,19 @@ Types d'événements à journaliser systématiquement :
 - Toute création ou suppression de compte staff ou agent.
 - Toute action de modération (bannissement, activation/désactivation).
 
+### Sessions et identifiants
+
+- Toute route qui change un identifiant (PIN, reset, désactivation,
+  réattribution d'un compte agent) appelle `core.auth_sessions.revoke_all(db,
+  user_id, motif[, except_sid])` après son commit. Sans cela, une
+  réactivation rendrait vie aux anciennes sessions.
+- Jamais de nouveau JWT de renouvellement : `open_session` (jeton opaque).
+  Jeton d'accès : toujours `create_access_token(user.id, user.role, s.id)`.
+- Le sid courant est dans `request.state.sid` (posé par `get_current_user`).
+- Route qui lit ou pose le cookie `__Secure-ge_rt` :
+  `require_trusted_origin(request)` (Origin dans la liste CORS + en-tête
+  `X-GoEvent-Auth`).
+
 ### Ne jamais logger de secret
 
 Les tokens JWT, refresh tokens, codes PIN (en clair), tokens NGSER, et
@@ -284,7 +297,8 @@ Les routes sensibles doivent porter un décorateur de rate limit
 SlowAPI. Les valeurs typiques déjà utilisées dans le code :
 
 - `/auth/login` : `5/minute` par numéro (+ verrou 15 min après 5 PIN faux) ; plafond `60/minute` par IP.
-- `/auth/refresh` : `30/minute` par compte (jeton signé) ; plafond `600/minute` par IP.
+- `/auth/refresh` : `30/minute` par session (empreinte du jeton) ; plafond `600/minute` par IP.
+- `/auth/logout` : `60/minute` par IP ; `/auth/sessions*` et `/admin/users/{id}/sessions*` : par compte (`user_key`).
 - `/auth/register` : `10/hour` par numéro ; plafond `30/minute` par IP.
 - `/auth/forgot-password` : `3/hour` par email ; plafond `30/hour` par IP.
 - `/auth/reset-password` : `10/hour` par email ; plafond `60/hour` par IP.

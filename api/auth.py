@@ -1,23 +1,30 @@
 """
 api/auth.py
-Routeur authentification : register, login, refresh, profil, PIN,
-2FA (TOTP), mot de passe oublié / reset.
+Routeur authentification : register, login, refresh, logout, profil, PIN,
+mot de passe oublié / reset. Sessions serveur : core/auth_sessions.py.
 """
+import json
 import re
 import secrets
 import string
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials
 from jose import jwt, JWTError
 from sqlalchemy.orm import Session
 
 from core.config import settings
 from core.database import get_db
 from core.limiter import hit_or_429, limiter, user_key
+from core import auth_sessions as sessions
 from core.security import (
     hash_pin, verify_pin,
-    create_access_token, create_refresh_token,
+    create_access_token, security,
     get_current_user, log_security_event,
 )
 from core.email import envoyer_mail_code
@@ -32,6 +39,28 @@ router = APIRouter()
 from core.permissions import ROLES_VALIDES
 
 
+def _issue(db: Session, user: User, request: Request, response: Response, user_out: dict) -> dict:
+    """Ouvre une session et construit la réponse de connexion.
+    En-tête X-GoEvent-Auth: cookie → jeton de renouvellement en cookie HttpOnly (absent du corps).
+    Sinon (front actuel) → jeton opaque dans le corps, lié à la session, non tourné.
+    Point d'insertion de la future 2FA : vérifier le code ici, avant open_session."""
+    cookie = sessions.wants_cookie(request)
+    if cookie:
+        sessions.require_trusted_origin(request)
+    s, token = sessions.open_session(db, user, request, "cookie" if cookie else "body")
+    out = {
+        "access_token": create_access_token(user.id, user.role, s.id),
+        "token_type": "bearer",
+        "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        "user": user_out,
+    }
+    if cookie:
+        sessions.set_refresh_cookie(response, token, s)
+    else:
+        out["refresh_token"] = token
+    return out
+
+
 # ── REGISTER ────────────────────────────────────────────────────
 # Limites (lot auth) : par numéro / email / compte, + plafond IP large. En RCA une IP
 # publique = souvent des centaines d'abonnés (CGNAT) ou toute une salle (Wi-Fi).
@@ -41,7 +70,7 @@ def _digits(phone) -> str:
 
 @router.post("/auth/register")
 @limiter.limit("30/minute")
-def register(request: Request, data: UserRegister, db: Session = Depends(get_db)):
+def register(request: Request, response: Response, data: UserRegister, db: Session = Depends(get_db)):
     hit_or_429("10/hour", "register", _digits(data.phone_number),
                "Trop de tentatives d'inscription pour ce numéro. Réessayez dans une heure.")
     # Inscription publique : seulement fan/organizer/agent autorisés.
@@ -74,29 +103,23 @@ def register(request: Request, data: UserRegister, db: Session = Depends(get_db)
     db.commit()
     db.refresh(user)
 
-    return {
-        "access_token": create_access_token(user.id, user.role),
-        "refresh_token": create_refresh_token(user.id, user.role),
-        "token_type": "bearer",
-        "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-        "user": {
-            "id": user.id,
-            "name": user.full_name,
-            "role": user.role,
-            "phone_number": user.phone_number,
-            "phone": user.phone_number,
-            "email": user.email,
-            "org_name": user.org_name,
-            "org_type": user.org_type,
-            "staff_function": user.staff_function,
-        },
-    }
+    return _issue(db, user, request, response, {
+        "id": user.id,
+        "name": user.full_name,
+        "role": user.role,
+        "phone_number": user.phone_number,
+        "phone": user.phone_number,
+        "email": user.email,
+        "org_name": user.org_name,
+        "org_type": user.org_type,
+        "staff_function": user.staff_function,
+    })
 
 
 # ── LOGIN ───────────────────────────────────────────────────────
 @router.post("/auth/login")
 @limiter.limit("60/minute")
-def login(request: Request, data: UserLogin, db: Session = Depends(get_db)):
+def login(request: Request, response: Response, data: UserLogin, db: Session = Depends(get_db)):
     # Par numéro : un attaquant qui change d'IP reste limité ; une salle entière sur
     # le même Wi-Fi ne se bloque plus mutuellement. Le verrou 5 PIN faux → 15 min reste.
     hit_or_429("5/minute", "login", _digits(data.phone_number),
@@ -140,49 +163,97 @@ def login(request: Request, data: UserLogin, db: Session = Depends(get_db)):
 
     log_security_event(db, "login_success", request, user.id, f"Rôle: {user.role}")
 
-    return {
-    "access_token": create_access_token(user.id, user.role),
-    "refresh_token": create_refresh_token(user.id, user.role),
-    "token_type": "bearer",
-    "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-    "user": {
+    return _issue(db, user, request, response, {
         "id": user.id,
         "name": user.full_name,
         "role": user.role,
         "phone_number": user.phone_number,
-        "staff_function": user.staff_function,  # nouveau — utilisé par admin.html
-        "org_name": user.org_name,              # nouveau — déjà attendu par d'autres pages
+        "staff_function": user.staff_function,  # utilisé par admin.html
+        "org_name": user.org_name,
         "must_change_pin": bool(user.must_change_pin),  # PIN provisoire (staff) : écran de changement
-    },
-}
+    })
 
 
 # ── REFRESH ─────────────────────────────────────────────────────
+# Jeton dans le corps (front actuel, localStorage) OU cookie HttpOnly (X-GoEvent-Auth: cookie).
+# Un 401 ici = session finie ; un 429/5xx ne déconnecte pas (bt-api.js).
 @router.post("/auth/refresh")
 @limiter.limit("600/minute")
-def refresh_access_token(request: Request, data: RefreshTokenRequest, db: Session = Depends(get_db)):
+def refresh_access_token(request: Request, response: Response,
+                         data: Optional[RefreshTokenRequest] = None, db: Session = Depends(get_db)):
+    body_token = (data.refresh_token if data else None) or None
+    cookie_token = request.cookies.get(sessions.COOKIE_NAME)
+    want_cookie = sessions.wants_cookie(request)
+    from_cookie = not body_token and bool(cookie_token)
+    if want_cookie or from_cookie:
+        sessions.require_trusted_origin(request)
+    token = body_token or cookie_token
+    if not token:
+        raise HTTPException(401, sessions.SESSION_EXPIRED)
+    # Par session (empreinte du jeton) : 300 fans derrière la même IP ne se gênent pas.
+    hit_or_429("30/minute", "refresh", sessions.token_hash(token), "Trop de requêtes, réessayez dans un instant.")
     try:
-        payload = jwt.decode(data.refresh_token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        if payload.get("type") != "refresh":
-            raise HTTPException(401, "Type de token invalide")
+        user, s, new_token = sessions.refresh(db, token, from_cookie=from_cookie,
+                                              want_cookie=want_cookie, request=request)
+    except HTTPException as e:
+        if e.status_code == 401 and (from_cookie or want_cookie):
+            r = JSONResponse({"detail": e.detail}, status_code=401)
+            sessions.clear_refresh_cookie(r)
+            return r
+        raise
+    if new_token:
+        sessions.set_refresh_cookie(response, new_token, s)
+    return {
+        "access_token": create_access_token(user.id, user.role, s.id),
+        "token_type": "bearer",
+        "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    }
 
-        user_id = int(payload["sub"])
-        # Par compte (jeton signé) : 300 fans derrière la même IP ne se gênent plus.
-        # Un 429 ici ne déconnecte pas (bt-api.js : seuls 401/403 déconnectent).
-        hit_or_429("30/minute", "refresh", str(user_id), "Trop de requêtes, réessayez dans un instant.")
-        role = payload.get("role")
-        user = db.query(User).filter(User.id == user_id).first()
 
-        if not user or not user.is_active or role != user.role:
-            raise HTTPException(401, "Accès refusé")
+# ── LOGOUT ──────────────────────────────────────────────────────
+# Idempotent : révoque la session désignée par le jeton de renouvellement (corps ou cookie)
+# ou, à défaut, par le sid du jeton d'accès ; efface le cookie dans tous les cas.
+# Corps lu quel que soit son Content-Type : le front l'envoie en text/plain (requête CORS
+# « simple », sans préflight) avec keepalive, pour qu'elle parte même si la page navigue
+# aussitôt (bouton Déconnexion). Ce n'est pas une faille CSRF : il faut connaître le jeton.
+def _logout_sync(request: Request, response: Response, body_token: Optional[str],
+                 credentials: Optional[HTTPAuthorizationCredentials], db: Session) -> dict:
+    cookie_token = request.cookies.get(sessions.COOKIE_NAME)
+    s = None
+    if body_token:
+        s = sessions.session_for_token(db, body_token)
+    elif cookie_token:
+        sessions.require_trusted_origin(request)
+        s = sessions.session_for_token(db, cookie_token)
+    elif credentials:
+        try:
+            payload = jwt.decode(credentials.credentials, settings.SECRET_KEY, algorithms=[settings.ALGORITHM],
+                                 options={"verify_exp": False})
+            if payload.get("type") == "access" and payload.get("sid"):
+                from models.auth_session import AuthSession
+                s = db.get(AuthSession, payload["sid"])
+        except JWTError:
+            s = None
+    if s and sessions.revoke_session(db, s, "logout"):
+        log_security_event(db, "logout", request, s.user_id, "Session %s… fermée" % s.id[:6])
+    sessions.clear_refresh_cookie(response)
+    return {"message": "Déconnecté"}
 
-        return {
-            "access_token": create_access_token(user_id, role),
-            "token_type": "bearer",
-            "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-        }
-    except JWTError:
-        raise HTTPException(401, "Refresh token invalide")
+
+@router.post("/auth/logout")
+@limiter.limit("60/minute")
+async def logout(request: Request, response: Response,
+                 credentials: HTTPAuthorizationCredentials = Depends(security), db: Session = Depends(get_db)):
+    body_token = None
+    try:
+        raw = await request.body()
+        if raw and len(raw) <= 4096:
+            v = json.loads(raw)
+            if isinstance(v, dict) and isinstance(v.get("refresh_token"), str):
+                body_token = v["refresh_token"] or None
+    except (ValueError, UnicodeDecodeError):
+        body_token = None
+    return await run_in_threadpool(_logout_sync, request, response, body_token, credentials, db)
 
 
 # ── PROFIL ──────────────────────────────────────────────────────
@@ -233,6 +304,7 @@ def update_profile(data: UserUpdate, db: Session = Depends(get_db),
 @limiter.limit("10/minute", key_func=user_key)
 def change_pin(request: Request, data: PinChange, db: Session = Depends(get_db),
                current_user: User = Depends(get_current_user)):
+    # Les AUTRES sessions sont fermées ; celle qui change le PIN reste ouverte.
     if not verify_pin(data.old_pin, current_user.pin_hash):
         raise HTTPException(400, "Ancien PIN incorrect")
     if len(data.new_pin) != 6 or not data.new_pin.isdigit():
@@ -246,8 +318,11 @@ def change_pin(request: Request, data: PinChange, db: Session = Depends(get_db),
     was_provisional = bool(current_user.must_change_pin)
     current_user.must_change_pin = False
     db.commit()
+    n = sessions.revoke_all(db, current_user.id, "pin_changed", except_sid=getattr(request.state, "sid", None))
     if was_provisional:
         log_security_event(db, "staff_pin_changed", request, current_user.id, "PIN provisoire remplacé")
+    log_security_event(db, "sessions_revoked", request, current_user.id,
+                       "Changement de PIN : %d autre(s) session(s) fermée(s)" % n)
     return {"message": "PIN modifié avec succès"}
 
 
@@ -304,5 +379,8 @@ def reset_password(request: Request, data: dict, db: Session = Depends(get_db)):
 
     db.delete(reset_entry)
     db.commit()
+    n = sessions.revoke_all(db, user.id, "pin_reset")
+    log_security_event(db, "sessions_revoked", request, user.id,
+                       "Réinitialisation du PIN : %d session(s) fermée(s)" % n)
 
     return {"status": "success", "message": "Code PIN réinitialisé avec succès"}

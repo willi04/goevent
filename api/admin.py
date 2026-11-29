@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from datetime import datetime
 from core.database import get_db
 from core.security import get_current_user, log_security_event
+from core.auth_sessions import revoke_all
 from core.ngser import create_withdrawal_session
 from core.limiter import limiter
 from models.event import Event
@@ -131,6 +132,8 @@ def admin_update_user(request: Request, user_id: int, data: dict, db: Session = 
             )
 
     db.commit()
+    if "is_active" in data and not user.is_active:
+        revoke_all(db, user.id, "deactivated")    # sinon une réactivation rendrait vie aux anciennes sessions
     return {"message": "Utilisateur et ses événements mis à jour"}
 
 

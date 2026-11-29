@@ -1659,7 +1659,8 @@
       }
 
       function logout() {
-        if (window.btAuth && btAuth.logout) btAuth.logout();
+        // btAuth est un `const` global : absent de window → typeof (sinon la session n'était jamais fermée)
+        if (typeof btAuth !== "undefined" && btAuth.logout) btAuth.logout();
         else localStorage.clear();
         window.location.href = "login.html";
       }

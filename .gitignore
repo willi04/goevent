@@ -27,3 +27,6 @@ Thumbs.db
 
 *.diff
 *.patch
+
+# ── Outils front (tools/front) ─────────────────────────────────
+node_modules/

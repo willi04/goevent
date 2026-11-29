@@ -488,7 +488,19 @@ malveillant si l'organisateur est hostile.
   Bandeau `global.top` : une nouvelle page publique qui doit l'afficher est
   ajoutée à `TOPBAR_PAGES` (`web/cms.js`) ; ne jamais y mettre une page de
   paiement, de scan, de pass ou un tableau de bord.
-- **Pages autonomes** (`invitation.html`, `suivi.html`) : pas de Tailwind CDN
+- **Styles compilés (plus de CDN Tailwind ni de Google Fonts)** : une page
+  charge `/css/fonts.css` et sa feuille `/css/tw-<groupe>.css` (fin de
+  `<head>`) ; groupe déclaré dans `tools/front/tailwind/pages.js`. Classe
+  Tailwind nouvelle (HTML ou JS), couleur nouvelle (`tailwind/theme.js`) ou
+  page nouvelle → `cd tools/front && npm ci && npm run build` et commiter
+  `web/css/` (la CI refuse un CSS pas à jour). Ne jamais construire un nom de
+  classe par concaténation (`"bg-" + couleur`) : il ne serait pas compilé.
+  Classe utilisée seulement dans un contenu saisi au back-office → `DB_CLASSES`
+  (`tailwind/make-config.js`). Icône nouvelle : repérée par la CI ; si elle est
+  choisie dans une variable, l'ajouter à `tools/front/icons.txt` ; puis
+  `python tools/front/icons.py build` et commiter la police. Feuilles et
+  polices : changer leur `?v=` dans les pages et `sw.js` à chaque modification.
+- **Pages autonomes** (`invitation.html`, `suivi.html`) : pas de Tailwind
   ni de police externe (polices du design : `web/fonts/`, woff2 + licence
   OFL ; ajouter une police = fichiers + `@font-face` + liste blanche
   `core/inv_design.FONTS`). Tout texte de la fiche passe par `esc()`, toute

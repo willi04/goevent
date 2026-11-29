@@ -26,9 +26,10 @@ toute personne qui va modifier le code ou évaluer sa qualité structurelle.
 | Composant | Technologie | Notes |
 |---|---|---|
 | Markup | HTML5 statique | Pages indépendantes, pas de SPA |
-| Styles | Tailwind CSS via CDN | Pas de build, pas de PostCSS |
+| Styles | Tailwind CSS 3.4 compilé (`tools/front`) | 4 feuilles commitées dans `web/css/` (`tw-site`, `tw-site-r`, `tw-app`, `tw-ticket`), contrôle CI ; plus de CDN |
 | Comportement | JavaScript vanilla | Pas de framework, pas de transpilation |
-| Stockage local | localStorage | Token JWT, refresh token, user |
+| Polices | Hébergées dans `web/fonts/` (`web/css/fonts.css`) | Manrope, Plus Jakarta Sans (variables), Material Symbols réduite aux icônes de `tools/front/icons.txt` ; plus de Google Fonts |
+| Session | Cookie HttpOnly (API) + mémoire | Aucun jeton ni profil en localStorage (flux 1) |
 | Monitoring | Sentry browser via CDN | Chargé conditionnellement |
 | Hébergement | Render (statique) | Même service que le backend |
 

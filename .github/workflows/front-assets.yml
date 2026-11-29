@@ -1,0 +1,28 @@
+name: Front — CSS compilé et icônes à jour
+
+# Le site n'a pas de build sur Vercel : web/css/tw-*.css et la police d'icônes sont commités.
+# Ce contrôle échoue si une classe Tailwind ou une icône a été ajoutée sans régénération
+# (tools/front/README.md).
+on:
+  push:
+    paths: ["web/**", "tools/front/**", ".github/workflows/front-assets.yml"]
+  pull_request:
+    paths: ["web/**", "tools/front/**", ".github/workflows/front-assets.yml"]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: CSS Tailwind à jour
+        working-directory: tools/front
+        run: npm ci --no-audit --no-fund && npm run check
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Icônes présentes dans la police
+        run: pip install fonttools==4.* brotli && python tools/front/icons.py check

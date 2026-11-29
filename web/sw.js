@@ -3,7 +3,7 @@
 //  Cache offline, sync background, notifications push
 // ============================================================
 
-const APP_VERSION = "v1.2.6"; // À incrémenter à chaque changement de ce fichier ou de l'App Shell
+const APP_VERSION = "v1.2.7"; // À incrémenter à chaque changement de ce fichier ou de l'App Shell
 const CACHE_STATIC = "goevent-static-" + APP_VERSION;
 const CACHE_API = "goevent-api-" + APP_VERSION;
 // API de prod + API locale (dev). Seules les lectures publiques de la liste
@@ -36,9 +36,14 @@ const APP_SHELL = [
   "/manifest.json",
   "/icons/icon-192.svg",
   "/icons/icon-512.svg",
-  // Fonts Google (si disponibles)
-  "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap",
-  "https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap",
+  // Styles compilés et polices hébergées (plus de CDN Tailwind ni de Google Fonts) : même ?v= que les pages
+  "/css/fonts.css?v=20261129",
+  "/css/tw-site.css?v=20261129",
+  "/css/tw-site-r.css?v=20261129",
+  "/css/tw-app.css?v=20261129",
+  "/fonts/material-symbols/material-symbols-outlined.woff2",
+  "/fonts/manrope/manrope-latin-wght-normal.woff2",
+  "/fonts/plus-jakarta-sans/plus-jakarta-sans-latin-wght-normal.woff2",
 ];
 
 // Routes API publiques mises en cache (GET uniquement, réseau d'abord)
@@ -106,17 +111,6 @@ self.addEventListener("fetch", function (event) {
     if (cacheable && !request.headers.get("Authorization")) event.respondWith(networkFirstAPI(request));
     return;
   }
-  if (
-    url.hostname === "fonts.googleapis.com" ||
-    url.hostname === "fonts.gstatic.com"
-  ) {
-    event.respondWith(cacheFirst(event.request));
-    return;
-  }
-  if (url.hostname === "cdn.tailwindcss.com") {
-    event.respondWith(cacheFirst(event.request));
-    return;
-  }
   if (event.request.destination === "image") {
     event.respondWith(cacheFirstWithFallback(event.request));
     return;
@@ -173,21 +167,6 @@ async function networkFirstPage(request) {
     var shell = await cache.match("/index.html");
     if (shell) return shell;
     return new Response("Hors ligne", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
-  }
-}
-
-async function cacheFirst(request) {
-  var cached = await caches.match(request);
-  if (cached) return cached;
-  try {
-    var response = await fetch(request);
-    if (response.ok) {
-      var cache = await caches.open(CACHE_STATIC);
-      cache.put(request, response.clone());
-    }
-    return response;
-  } catch (err) {
-    return new Response("Ressource non disponible hors ligne", { status: 503 });
   }
 }
 

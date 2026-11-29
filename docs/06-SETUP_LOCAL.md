@@ -7,6 +7,8 @@
   `psycopg2-binary>=2.9.10` dans ce cas).
 - PostgreSQL 14+ en local (ou une branche Neon de dev, **jamais** la base
   de prod).
+- Node.js 20 (seulement pour recompiler le CSS Tailwind ou la police d'icônes :
+  `tools/front/README.md`).
 
 ## Backend
 
@@ -30,6 +32,10 @@ Documentation interactive : http://localhost:8000/docs
 ```bash
 cd web && python -m http.server 5500
 ```
+
+Les styles sont déjà compilés dans `web/css/` : rien à installer pour afficher
+le site. Après avoir ajouté des classes Tailwind : `cd tools/front && npm ci &&
+npm run build` (voir `docs/05-CONVENTIONS.md`, « Styles compilés »).
 
 ⚠️ `web/bt-api.js` pointe en dur sur `https://api.goevent.africa`
 (`BT_API`). Pour travailler contre l'API locale, remplacer

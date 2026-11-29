@@ -7,8 +7,8 @@ froid, par quelqu'un qui n'a pas écrit le code, un soir d'événement.
 
 | Brique | Hébergement | Rôle |
 |---|---|---|
-| Frontend `web/` | Vercel → `goevent.africa` | Pages statiques, PWA. Rewrite `/e/:slug` (`web/vercel.json`). |
-| API FastAPI | Render → `api.goevent.africa` | Toute la logique métier. |
+| Frontend `web/` | Vercel → `goevent.africa` | Pages statiques, PWA. Rewrite `/e/:slug` (`web/vercel.json`). `www.goevent.africa` redirige vers `goevent.africa` (réglage de domaine Vercel) ; `goevent-core.vercel.app` (domaine Vercel par défaut du projet) redirige vers `goevent.africa` (`web/vercel.json`) et n'est plus dans le CORS. |
+| API FastAPI | Render → `api.goevent.africa` | Toute la logique métier. Ne sert **pas** le front (pas de montage `web/` : il serait sur la même origine que l'API). |
 | PostgreSQL | Neon | Base unique. Migrations DDL jouées au boot (`core/migrations.py`). |
 | Cron reconcile | GitHub Actions (`.github/workflows/reconcile.yml`) | `POST /admin/reconcile` toutes les 5 min. |
 | Paiement | NGSER (Orange Money) | Sessions d'achat, retraits, `check_payment_status`. |

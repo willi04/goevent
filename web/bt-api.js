@@ -9,7 +9,7 @@ const BT_API ="https://api.goevent.africa";
 // ⚠️ Remplace la DSN ci-dessous par ta vraie DSN frontend Sentry
 // ──────────────────────────────────────────────────────────────
 const SENTRY_DSN_FRONTEND = "https://9ee6e572b3037059eeb78b655a5cb0f7@o4511610783793152.ingest.de.sentry.io/4511610811449424";
-const SENTRY_ENV_FE = window.location.hostname === "goevent.africa" ? "production" : "development";
+const SENTRY_ENV_FE = /^(www\.)?goevent\.africa$/.test(window.location.hostname) ? "production" : "development";
 
 (function loadSentryFE() {
   if (!SENTRY_DSN_FRONTEND || SENTRY_DSN_FRONTEND.includes("VOTRE_DSN")) {

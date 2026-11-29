@@ -1,4 +1,12 @@
 {
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "goevent-core.vercel.app" }],
+      "destination": "https://goevent.africa/:path*",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/e/:slug",

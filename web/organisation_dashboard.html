@@ -1860,7 +1860,7 @@
           user.org_name = newOrgName;
           user.email = newEmail;
           user.orange_money = newOrangeMoney;
-          btAuth.save(btAuth.getToken(), user);
+          btAuth.save(btAuth.getToken(), btAuth.getRefreshToken(), user);
 
           document
             .querySelectorAll(".dyn-org-name")
@@ -2550,7 +2550,7 @@
           
               // Mettre à jour le profil local (pour lui éviter de retaper la prochaine fois)
               user.orange_money = phone;
-              btAuth.save(btAuth.getToken(), user);
+              btAuth.save(btAuth.getToken(), btAuth.getRefreshToken(), user);
       
               // On rafraîchit l'historique et les événements !
               await loadPayoutHistory();

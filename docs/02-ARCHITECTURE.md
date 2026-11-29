@@ -175,10 +175,10 @@ sont décrits ici en synthèse et détaillés dans leurs documents spécifiques.
 
 ### Flux 1 : Inscription et authentification
 
-L'utilisateur s'inscrit avec son numéro de téléphone et un code PIN à 4
+L'utilisateur s'inscrit avec son numéro de téléphone et un code PIN à 6
 chiffres. Le numéro de téléphone est l'identifiant unique de connexion.
 L'email est optionnel mais conseillé pour la récupération de PIN. Après
-inscription, un couple JWT (24h) + refresh token est retourné et stocké
+inscription, un couple JWT d'accès (15 min) + refresh token (7 jours) est retourné et stocké
 côté client dans `localStorage`. Toutes les requêtes authentifiées
 envoient le JWT dans l'en-tête `Authorization: Bearer <token>`. En cas
 de réponse 401, le client tente automatiquement un refresh transparent

@@ -94,7 +94,6 @@ class Settings(BaseSettings):
         origins = [
             "https://goevent.africa",
             "https://www.goevent.africa",
-            "https://goevent-core.vercel.app",
         ]
         if self.ENV == "development":
             origins += [

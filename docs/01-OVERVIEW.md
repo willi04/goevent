@@ -115,9 +115,9 @@ règles strictes documentées dans `05-CONVENTIONS.md` et détaillées dans
   vérifié par appel sortant authentifié vers NGSER.
 - Toute action sensible (création, validation, retrait) est tracée dans
   une table `security_events` via la fonction `log_security_event`.
-- Les mots de passe (codes PIN à 4 chiffres) sont hachés via bcrypt.
-- Les sessions utilisent un couple JWT court (24h) + refresh token, avec
-  rafraîchissement automatique transparent côté client.
+- Les mots de passe (codes PIN à 6 chiffres) sont hachés via bcrypt.
+- Les sessions utilisent un couple JWT d'accès court (15 min) + refresh token
+  (7 jours), avec rafraîchissement automatique transparent côté client.
 
 ## État de la plateforme
 

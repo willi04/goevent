@@ -2,11 +2,8 @@
 GoEvent — Backend API v2 (architecture modulaire)
 Point d'entrée : app, middlewares, montage des routeurs, création des tables.
 """
-import pathlib
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
@@ -113,10 +110,8 @@ app.add_middleware(
     max_age=600,
 )
 
-# Fichiers statiques
-web_dir = pathlib.Path("web")
-if web_dir.exists():
-    app.mount("/web", StaticFiles(directory="web"), name="web")
+# Pas de montage statique de web/ : le front est servi par Vercel uniquement. Le servir
+# aussi ici le placerait sur la même origine que l'API (XSS = lecture des réponses API).
 
 # Routeurs
 app.include_router(auth.router)

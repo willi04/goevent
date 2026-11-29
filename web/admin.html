@@ -1833,7 +1833,7 @@
           if (response.payment_url) {
               if (typeof btToast === "function") btToast("Redirection vers NGSER pour finaliser...", "success");
               // Ouvre la page de validation NGSER dans un nouvel onglet
-              window.open(response.payment_url, "_blank"); 
+              window.open(response.payment_url, "_blank", "noopener");
           } else {
               if (typeof btToast === "function") btToast(response.message || "Versement validé", "success");
           }

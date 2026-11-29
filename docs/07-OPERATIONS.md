@@ -10,7 +10,7 @@ froid, par quelqu'un qui n'a pas écrit le code, un soir d'événement.
 | Frontend `web/` | Vercel → `goevent.africa` | Pages statiques, PWA. Rewrite `/e/:slug` (`web/vercel.json`). `www.goevent.africa` redirige vers `goevent.africa` (réglage de domaine Vercel) ; `goevent-core.vercel.app` (domaine Vercel par défaut du projet) redirige vers `goevent.africa` (`web/vercel.json`) et n'est plus dans le CORS. |
 | API FastAPI | Render → `api.goevent.africa` | Toute la logique métier. Ne sert **pas** le front (pas de montage `web/` : il serait sur la même origine que l'API). |
 | PostgreSQL | Neon | Base unique. Migrations DDL jouées au boot (`core/migrations.py`). |
-| Cron reconcile | GitHub Actions (`.github/workflows/reconcile.yml`) | `POST /admin/reconcile` toutes les 5 min. |
+| Cron reconcile | cron-job.org (principal) + GitHub Actions (`.github/workflows/reconcile.yml`, secours) | `POST /admin/reconcile` toutes les 5 min ; GitHub seul passait toutes les 4 à 8 h. |
 | Paiement | NGSER (Orange Money) | Sessions d'achat, retraits, `check_payment_status`. |
 | Erreurs | Sentry (back + front) | DSN back en variable d'env, DSN front dans `web/bt-api.js` (public par nature). |
 | Email | Gmail SMTP (mot de passe d'application) | Billets, codes de reset, annulations. |
@@ -121,8 +121,17 @@ code tourne sur le nouveau schéma.
    à 24 h.
 2. Expire les checkouts OM abandonnés depuis plus de 24 h
    (`expire_old_orphans`), après un dernier `check_payment_status`.
+3. Orphelins sans réponse NGSER lisible : reportés 7 jours, puis
+   `expire_sans_preuve` (trace conservée). Boosts / packs FB : dernier
+   contrôle NGSER avant expiration (payé → activé).
 
-Le résumé JSON est visible dans les logs du job GitHub Actions.
+Déclencheurs : **cron-job.org** toutes les 5 min (POST, en-tête
+`X-Reconcile-Secret`, alerte e-mail en cas d'échecs répétés) et GitHub
+Actions en secours. Un bail en base (`job_leases`, nom `reconcile`, 10 min)
+n'autorise qu'un passage à la fois : un appel concurrent répond
+`{"status": "skipped"}` (normal). Le résumé JSON est dans l'historique
+cron-job.org, les logs GitHub Actions et les logs Render
+(`Réconciliation terminée`).
 
 ⚠️ Deux façons connues de le voir s'arrêter **sans alerte** :
 
@@ -132,9 +141,10 @@ Le résumé JSON est visible dans les logs du job GitHub Actions.
   *NGSER Reconcile* → *Enable workflow*. Un commit ne suffit pas à le
   réactiver.
 
-Contrôle hebdomadaire : onglet *Actions*, les runs doivent apparaître
-toutes les ~5 min (GitHub peut retarder de 5 à 15 min aux heures
-chargées). Déclenchement manuel : *Run workflow* (`workflow_dispatch`).
+Contrôle hebdomadaire : historique cron-job.org (un appel toutes les 5 min,
+réponses 200) ; GitHub Actions n'est qu'un secours (relevé du 29/11/2026 :
+passages espacés de 4 à 8 h). Déclenchement manuel : *Run workflow*
+(`workflow_dispatch`) ou *Test run* sur cron-job.org.
 
 ## Procédure de bascule sandbox → production NGSER
 
@@ -485,6 +495,9 @@ de navigateur (`chrome-extension://…`, `moz-extension://…`) est à ignorer.
 | Motif | Sens | Action |
 |---|---|---|
 | `🚨 process_ngser` … `montant incohérent` | NGSER confirme un montant ≠ attendu | Incident « Montant incohérent » |
+| `🚨 process_ngser` … `SANS montant lisible` (+ `security_logs.ngser_amount_missing`) | Statut payé sans montant : rien n'est validé (fail-closed) | Vérifier la transaction chez NGSER ; valider à la main si le montant est exact |
+| `⏰ process_ngser : paiement tardif` (`late_payment_reinstated` / `late_payment_refund`) | Fan débité après libération de sa place | Réactivé : rien à faire. Remboursement : traiter dans l'onglet Remboursements |
+| `🧹 Orphelin` … `expire_sans_preuve` | Commande sans réponse NGSER lisible depuis 7 jours | Contrôle ponctuel chez NGSER si le volume augmente |
 | `🚨 process_ngser PAYOUT : statut ambigu` | Retrait en code 4/5/6 | Incident « Retrait bloqué en cours » |
 | `❌ Webhook : erreur check_payment_status` | NGSER injoignable | Le cron rattrapera ; si persistant → incident « NGSER indisponible » |
 | `[Migration] ⚠️` | Migration non appliquée | Lire l'erreur, redéployer |
@@ -607,7 +620,9 @@ rien rembourser ni valider avant d'avoir compris l'écart.
 
 ### Cron reconcile en échec
 
-- HTTP 403 : `RECONCILE_SECRET` différent entre Render et GitHub.
+- HTTP 403 : `RECONCILE_SECRET` différent entre Render et cron-job.org / GitHub.
+- `skipped` à chaque appel pendant plus de 10 min : impossible (le bail expire
+  seul) ; sinon vérifier la table `job_leases`.
 - HTTP 5xx / timeout : API down (Render suspendu ? deploy en cours ?).
 - Aucun run visible : workflow désactivé (cf. section Cron).
 

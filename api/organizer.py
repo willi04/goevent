@@ -3,10 +3,10 @@ api/organizer.py
 Routeur organisateur : demande de retrait (payout), historique des retraits,
 statistiques de ventes, demande d'annulation d'événement, gestion des agents.
 """
+import re
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import func
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from core.database import get_db
@@ -17,6 +17,8 @@ from models.event import Event
 from models.ticket import Ticket
 from models.user import User
 from models.payment import Payment, PayoutRequest
+from core.payouts import cagnottes_retirables, controle_retrait
+from core.email import envoyer_alerte_numero_retrait
 from models.partner import CancellationRequest
 from schemas.partner import CancelRequestCreate
 from schemas.auth import AgentCreate
@@ -25,50 +27,25 @@ from utils.serializers import _event_dict
 router = APIRouter()
 
 
-def _cagnotte_retirable(db: Session, event_id: int) -> float:
-    """
-    Somme reversable par GoEvent à l'orga = encaissements ÉLECTRONIQUES uniquement.
-    Le cash (paye_cash) est physiquement dans la poche de l'orga/agent : l'inclure
-    ici = GoEvent reverse par OM de l'argent qu'il n'a jamais reçu (double paiement).
-    """
-    from sqlalchemy import or_
-    return db.query(func.sum(Payment.organizer_amount)).join(
-        Ticket, Payment.ticket_id == Ticket.id
-    ).filter(
-        Ticket.event_id == event_id,
-        Payment.status == "completed",
-        or_(Ticket.payment_method.is_(None), Ticket.payment_method.notin_(("cash", "gratuit"))),
-    ).scalar() or 0.0
-
-
 # ── DEMANDE DE RETRAIT ──────────────────────────────────────────
 @router.post("/organizer/payout-request")
 @limiter.limit("10/hour")
-async def create_payout_request(request: Request, data: dict, db: Session = Depends(get_db),
-                                user: User = Depends(get_current_user)):
+async def create_payout_request(request: Request, data: dict, background_tasks: BackgroundTasks,
+                                db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Demande de retrait de TOUTE la cagnotte disponible d'un événement.
+    Le montant est calculé ici (core/payouts.py), jamais lu du navigateur : avant, un « amount »
+    fourni (NaN compris) était seulement borné, et un NaN enregistré débloquait tout montant ensuite."""
     if user.role not in ("organizer", "organisation"):
         raise HTTPException(status_code=403, detail="Accès réservé aux organisateurs")
 
-    event_id = data.get("event_id")
-    phone_number = data.get("phone_number")
-
     try:
-        amount = float(data.get("amount"))
+        event_id = int(data.get("event_id"))
     except (TypeError, ValueError):
-        raise HTTPException(400, "Montant invalide")
-    if not event_id or amount <= 0:
         raise HTTPException(400, "Données invalides")
 
-    if phone_number:
-        import re
-        phone_number = str(phone_number).strip()
-        if not re.match(r"^\+236\d{8}$", phone_number):
-            raise HTTPException(400, "Numéro Orange Money invalide (format +236XXXXXXXX)")
-        if phone_number != user.orange_money:
-            # Numéro de destination des fonds : action sensible, tracée.
-            log_security_event(db, "payout_phone_changed", request, user.id,
-                               f"orange_money {user.orange_money} -> {phone_number}")
-            user.orange_money = phone_number
+    phone_number = str(data.get("phone_number") or "").strip() or user.orange_money
+    if not phone_number or not re.match(r"^\+236\d{8}$", phone_number):
+        raise HTTPException(400, "Numéro Orange Money invalide (format +236XXXXXXXX)")
 
     event = db.query(Event).filter(
         Event.id == event_id, Event.organizer_id == user.id
@@ -76,26 +53,30 @@ async def create_payout_request(request: Request, data: dict, db: Session = Depe
     if not event:
         raise HTTPException(404, "Événement introuvable")
 
-    cagnotte_reelle = _cagnotte_retirable(db, event.id)
+    montant, refus = controle_retrait(db, event)
+    if refus:
+        raise HTTPException(400, refus)
 
-    existing_requests = db.query(PayoutRequest).filter(
-        PayoutRequest.event_id == event_id,
-       PayoutRequest.status.in_(["en_attente", "en_cours", "paye"]),
-    ).all()
-
-    deja_demande = sum(r.amount for r in existing_requests)
-    montant_disponible = cagnotte_reelle - deja_demande
-
-    if montant_disponible <= 0:
-        raise HTTPException(400, "Vous avez déjà retiré la totalité de votre cagnotte.")
-    if amount > montant_disponible:
-        raise HTTPException(400, "Montant demandé supérieur au disponible.")
-
-    new_request = PayoutRequest(event_id=event_id, organizer_id=user.id, amount=amount, status="en_attente")
+    ancien = user.orange_money
+    if phone_number != ancien:
+        user.orange_money = phone_number
+    new_request = PayoutRequest(event_id=event.id, organizer_id=user.id, amount=montant,
+                                phone_number=phone_number, status="en_attente")
     db.add(new_request)
     db.commit()
 
-    return {"status": "success", "message": "Demande envoyée ! L'admin la validera sous 48h."}
+    if phone_number != ancien:
+        # Numéro de destination des fonds : action sensible, tracée ET signalée au titulaire du compte
+        # (un compte volé qui change le numéro détournerait la cagnotte).
+        log_security_event(db, "payout_phone_changed", request, user.id,
+                           f"orange_money {ancien} -> {phone_number} (retrait {new_request.id})")
+        if user.email:
+            background_tasks.add_task(envoyer_alerte_numero_retrait, user.email, user.org_name or user.full_name,
+                                      ancien, phone_number, int(montant))
+    log_security_event(db, "payout_requested", request, user.id,
+                       f"Retrait {new_request.id} : {int(montant)} FCFA, événement {event.id} -> {phone_number}")
+    return {"status": "success", "amount": int(montant),
+            "message": "Demande de %s FCFA envoyée ! L'admin la validera sous 48h." % f"{int(montant):,}".replace(",", " ")}
 
 
 # ── HISTORIQUE DES RETRAITS ─────────────────────────────────────
@@ -139,7 +120,7 @@ def organizer_stats(db: Session = Depends(get_db), current_user: User = Depends(
     total_sold = sum(e.seats_sold for e in events)
     active_events = [e for e in events if e.is_active and e.event_date >= datetime.utcnow()]
 
-    cagnottes = {e.id: _cagnotte_retirable(db, e.id) for e in events}
+    cagnottes = cagnottes_retirables(db, [e.id for e in events])   # une requête (avant : une par événement)
     total_cagnotte_globale = sum(cagnottes.values())
 
     # Tri par event_date DESC (plus proche/futur d'abord, passés à la fin).

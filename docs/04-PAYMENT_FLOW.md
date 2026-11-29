@@ -195,27 +195,45 @@ Une fois le paiement traité, NGSER envoie une notification POST à
 `/payment/ngser-webhook`. Le backend applique la logique de source
 unique de vérité décrite plus haut :
 
-1. Extrait `order_id` du payload entrant, ignore tout le reste.
+1. Extrait `order_id` du payload entrant, ignore tout le reste (et ne
+   journalise que lui : le payload peut contenir le numéro du payeur).
 2. Appelle `check_payment_status(order_id)` pour obtenir le vrai statut.
-3. Passe le résultat à `process_ngser_response`, qui dispatche selon le
+3. **Ne tranche que les issues certaines** : `1` (payé), `0`/`2` (refus
+   explicite). `3`/`4`/`5`/`6`/illisible → `deferred`, laissé au cron après
+   le délai de grâce (un « inexistant » dans la première minute ne libère
+   plus une commande que le fan est encore en train de payer).
+4. Passe le résultat à `process_ngser_response`, qui dispatche selon le
    préfixe. Pour `EVT-...`, appelle `_process_ticket`.
-4. `_process_ticket` vérifie l'idempotence (skip si statut n'est plus
+5. `_process_ticket` vérifie l'idempotence (skip si statut n'est plus
    `en_attente_om`), vérifie le montant reçu vs le montant attendu
-   (rejet si écart > 1 FCFA), et applique le statut final :
+   (rejet si écart > 1 FCFA) — **fail-closed** : statut `1` sans montant
+   lisible et fini (absent, NaN, texte) → ni validé ni libéré
+   (`amount_missing`, alerte 🚨 + `ngser_amount_missing`), nouvel essai au
+   passage suivant — et applique le statut final :
    - `code == "1"` → `Ticket.payment_status = "paye"`, `Payment.status =
      "completed"`, `PromoUsage.status = "confirmed"` (si applicable).
    - `code ∈ {"0","2","4","5","6"}` → `Ticket.payment_status =
      "echec_paiement"`, `PromoUsage.status = "released"`, `seats_sold`
      décrémenté via `lock_event_for_release`.
    - `code == "3"` → aucun changement, on attend le cron.
+   - **Paiement tardif** : statut `1` sur une commande déjà libérée
+     (`echec_paiement`, `expire_abandonne`, `expire_sans_preuve`,
+     `echec_init_ngser`). Décision CTO (29/11/2026) : billets **réactivés**
+     s'il reste les places et que l'événement n'a pas commencé
+     (`late_payment_reinstated`), sinon **remboursement intégral** (montant
+     débité) créé `a_rembourser` (`late_payment_refund`). Avant : ignoré, le
+     fan était débité sans billet.
 
 ### Phase 4 : filet de sécurité par cron
 
 Le webhook peut se perdre : panne réseau côté NGSER, erreur backend,
 timeout Render. Sans filet, un ticket resterait figé en `en_attente_om`
 même si le paiement a réussi. Le cron de réconciliation
-(`core/reconcile.py`) tourne toutes les 5 minutes via GitHub Actions
-et rattrape ces cas.
+(`core/reconcile.py`) est déclenché toutes les 5 minutes par
+**cron-job.org** (`POST /admin/reconcile`, en-tête `X-Reconcile-Secret`) ;
+GitHub Actions reste en secours (GitHub espaçait ses passages de 4 à 8 h).
+Un bail en base (`job_leases`, 10 min) garantit un seul passage à la fois ;
+un appel concurrent répond `skipped`.
 
 Le cron sélectionne les tickets encore en `en_attente_om` dans une
 fenêtre temporelle précise :
@@ -229,9 +247,12 @@ fenêtre temporelle précise :
   `expire_old_orphans`, appelée en fin de `POST /admin/reconcile`
   (avant oct. 2026 elle n'était appelée nulle part : places perdues à vie).
   Elle fait un **dernier `check_payment_status`** avant de libérer :
-  code `1` → billet validé (paiement tardif), code `""` ou erreur réseau
-  → ticket laissé intact (pas de libération sans preuve), autres codes
-  (y compris `3`) → `expire_abandonne` + place libérée. Lots de 100.
+  code `1` → billet validé (paiement tardif), erreur réseau → report,
+  code `""` (réponse illisible) → report pendant 7 jours puis
+  `expire_sans_preuve` (avant : bloqué à vie), autres codes (y compris
+  `3`) → `expire_abandonne` + place libérée. Lots de 100. Boosts et packs FB
+  orphelins : même dernier contrôle (payé → activé ; avant : expirés sans
+  vérifier).
 
 Pour chaque ticket dans la fenêtre, le cron appelle
 `check_payment_status(payment_ref)` puis `process_ngser_response`. Le
@@ -327,13 +348,19 @@ L'organisateur veut récupérer les fonds accumulés sur ses ventes.
 ### Phase 1 : demande par l'organisateur
 
 `POST /organizer/payout-request` crée un `PayoutRequest` avec
-`status = "en_attente"`, `amount` plafonné par la **cagnotte retirable**
-(`_cagnotte_retirable`) : somme des `Payment.organizer_amount` complétés
-**hors cash et gratuit**. Le cash est déjà dans la poche de l'orga ;
-l'inclure revenait à le lui reverser une 2e fois par OM. À ce stade,
-aucun appel NGSER. Un changement de `phone_number` (numéro de
-destination des fonds) est validé `+236XXXXXXXX` et tracé
-(`payout_phone_changed`).
+`status = "en_attente"` pour **tout le disponible**, calculé par le serveur
+(`core/payouts.py`) : **cagnotte retirable** (somme des
+`Payment.organizer_amount` complétés **hors cash et gratuit** — le cash est
+déjà dans la poche de l'orga) moins les demandes `en_attente` / `en_cours`
+/ `paye`. Le montant envoyé par le navigateur est ignoré (avant : seulement
+borné, et un `NaN` enregistré débloquait ensuite n'importe quel montant).
+Une valeur non finie en base rend le calcul impossible → refus.
+Règles : **48 h après la date de l'événement** (décision CTO 29/11/2026),
+événement non annulé (demande d'annulation traitée ; un événement seulement
+retiré du site reste payable). Le numéro de réception (`+236XXXXXXXX`) est
+**figé sur la demande** (`payout_requests.phone_number`) ; un changement est
+tracé (`payout_phone_changed`) et signalé par e-mail au titulaire. À ce
+stade, aucun appel NGSER.
 
 ### Phase 2 : validation par un administrateur
 
@@ -342,7 +369,11 @@ valide manuellement chaque demande via `POST /admin/payouts/{payout_id}/validate
 Ce point de contrôle humain est intentionnel — un retrait est une
 sortie d'argent qui doit rester sous supervision.
 
-Le backend (`api/admin.py::validate_payout`) :
+Le backend (`api/admin.py::validate_payout`) recontrôle d'abord tout au
+moment du virement (montant fini, couvert par le disponible actuel hors
+cette demande, 48 h, événement non annulé → sinon 409, rien n'est envoyé),
+vire vers le numéro **figé à la demande** (profil pour les anciennes
+demandes), puis :
 
 1. Génère `withdrawal_id = "WD{payout.id}-{uuid_court}"`.
 2. Persiste dans la même transaction : `payout.status = "en_cours"`
@@ -411,7 +442,10 @@ qui le protège.
 | Payload webhook forgé (fraude retrait) | Même mécanisme, dispatch par préfixe | `core/payment_processing.py::_process_payout` |
 | Webhook perdu (billet) | Cron 5min sur tickets en `en_attente_om` | `core/reconcile.py` |
 | Webhook perdu (retrait) | Cron 5min sur payouts en `en_cours` avec `payment_ref` non-nul | `core/reconcile.py` |
-| Cron non exécuté | GitHub Actions cron `*/5 * * * *`, secret `RECONCILE_SECRET` en double vérification | `.github/workflows/`, `api/payments.py::admin_reconcile` |
+| Cron non exécuté | cron-job.org toutes les 5 min + GitHub Actions en secours, secret `RECONCILE_SECRET` comparé en temps constant, bail `job_leases` (un passage à la fois) | `api/payments.py::trigger_reconcile`, `core/reconcile.py` |
+| Montant NGSER absent / illisible | Fail-closed : ni validé ni libéré, alerte `ngser_amount_missing` | `core/payment_processing.py` |
+| Paiement après libération de la place | Réactivation si possible, sinon remboursement intégral | `core/payment_processing.py::_process_late_ticket` |
+| Retrait gonflé / NaN / avant l'événement | Montant calculé serveur, valeurs finies, 48 h, recontrôle à la validation, numéro figé | `core/payouts.py`, `api/admin.py::validate_payout` |
 | Checkout OM abandonné >24h | `expire_old_orphans` (check final NGSER puis libération), appelé par `/admin/reconcile` | `core/reconcile.py` |
 | Incohérence entre montant demandé et payé | Vérification `abs(recu - attendu) > 1` FCFA, rejet | `core/payment_processing.py` |
 | Contournement deadline via promo gratuite | Contrôle sur `event.price` brut, pas sur prix après promo | `api/payments.py` |

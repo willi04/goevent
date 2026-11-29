@@ -13,12 +13,39 @@ from utils.locks import lock_event_for_release
 from utils.promo import release_promo_usage
 from models.ticket import Ticket
 from models.event import Event
-from models.payment import Payment
+from models.payment import Payment, JobLease
 
 # Fenêtre de réconciliation : on ne touche pas un ticket trop récent
 # (webhook peut être en route) ni trop vieux (abandonné).
 GRACE_MINUTES = 15
 MAX_AGE_HOURS = 24
+
+
+NO_PROOF_DAYS = 7   # réponse NGSER illisible depuis 7 jours : libéré « sans preuve » (trace conservée)
+
+
+def acquire_lease(db: Session, name: str, seconds: int) -> bool:
+    """Prend le bail `name` s'il est libre ou expiré (atomique). False = une autre exécution tourne."""
+    from sqlalchemy import text
+    now = datetime.utcnow()
+    db.execute(text("INSERT INTO job_leases (name, locked_until) VALUES (:n, NULL) ON CONFLICT (name) DO NOTHING"),
+               {"n": name})
+    got = db.execute(text(
+        "UPDATE job_leases SET locked_until = :until WHERE name = :n "
+        "AND (locked_until IS NULL OR locked_until < :now) RETURNING name"),
+        {"n": name, "until": now + timedelta(seconds=seconds), "now": now}).first()
+    db.commit()
+    return got is not None
+
+
+def release_lease(db: Session, name: str) -> None:
+    try:
+        db.rollback()
+        db.query(JobLease).filter(JobLease.name == name).update({"locked_until": None})
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        print(f"⚠️ Bail {name} : libération impossible ({e}), expiration automatique.")
 
 
 async def reconcile_pending_payments(db: Session) -> dict:
@@ -252,9 +279,16 @@ async def expire_old_orphans(db: Session, hours: int = 24) -> dict:
             process_ngser_response(db, ticket.payment_ref, "1", inner.get("transaction_amount"))
             summary["late_validated"] = summary.get("late_validated", 0) + 1
             continue
+        new_status = "expire_abandonne"
         if last_code == "":
-            # Auth NGSER KO / réponse illisible : on ne tranche pas sans preuve.
-            continue
+            # Auth NGSER KO / réponse illisible : on ne tranche pas sans preuve… pendant 7 jours.
+            # Avant : bloqué À VIE (19 billets de mai-juin encore « en attente » le 29/11).
+            # Un paiement réel arrivé ensuite reste rattrapé (paiement tardif : réactivé ou remboursé).
+            if ticket.purchased_at >= datetime.utcnow() - timedelta(days=NO_PROOF_DAYS):
+                print(f"⚠️ Orphelin #{ticket.id} ({ticket.payment_ref}) : réponse NGSER illisible "
+                      f"(clés={sorted(data.keys())[:6]}), nouvel essai au prochain passage.")
+                continue
+            new_status = "expire_sans_preuve"
         try:
             ticket = (
                 db.query(Ticket)
@@ -270,7 +304,7 @@ async def expire_old_orphans(db: Session, hours: int = 24) -> dict:
                 .filter(Payment.transaction_id == ticket.payment_ref, Payment.ticket_id == ticket.id)
                 .first()
             ) or db.query(Payment).filter(Payment.transaction_id == ticket.payment_ref).first()
-            ticket.payment_status = "expire_abandonne"
+            ticket.payment_status = new_status
             if payment_record:
                 payment_record.status = "expired"
             ev = lock_event_for_release(db, ticket.event_id)
@@ -296,11 +330,19 @@ async def expire_old_orphans(db: Session, hours: int = 24) -> dict:
     )
 
     for boost in orphan_boosts:
+        verdict = await _orphan_verdict(boost.payment_ref, boost.created_at)
+        if verdict == "wait":
+            continue
+        if verdict.startswith("paid:"):
+            # Payé mais webhook et 24 h de réconciliation ratés : on active au lieu de perdre le boost
+            process_ngser_response(db, boost.payment_ref, "1", verdict[5:] or None)
+            summary["late_validated"] = summary.get("late_validated", 0) + 1
+            continue
         try:
-            boost.status = "expire_abandonne"
+            boost.status = verdict
             db.commit()
             summary["boosts_expired"] += 1
-            print(f"🧹 Orphelin boost expiré : #{boost.id}")
+            print(f"🧹 Orphelin boost expiré : #{boost.id} ({verdict})")
         except Exception as e:
             db.rollback()
             print(f"❌ Erreur purge boost #{boost.id} : {e}")
@@ -317,14 +359,40 @@ async def expire_old_orphans(db: Session, hours: int = 24) -> dict:
     )
 
     for pack in orphan_packs:
+        verdict = await _orphan_verdict(pack.payment_ref, pack.created_at)
+        if verdict == "wait":
+            continue
+        if verdict.startswith("paid:"):
+            process_ngser_response(db, pack.payment_ref, "1", verdict[5:] or None)
+            summary["late_validated"] = summary.get("late_validated", 0) + 1
+            continue
         try:
-            pack.status = "expire_abandonne"
+            pack.status = verdict
             db.commit()
             summary["fbpacks_expired"] += 1
-            print(f"🧹 Orphelin FB pack expiré : #{pack.id}")
+            print(f"🧹 Orphelin FB pack expiré : #{pack.id} ({verdict})")
         except Exception as e:
             db.rollback()
             print(f"❌ Erreur purge FB pack #{pack.id} : {e}")
             summary["errors"] += 1
 
     return summary
+
+
+async def _orphan_verdict(order_id, created_at) -> str:
+    """Dernier contrôle NGSER avant d'expirer un boost / pack FB (avant : expiré sans vérifier,
+    un boost payé était perdu). « paid:<montant> », « wait » (sans preuve, < 7 j) ou le statut final."""
+    try:
+        _, data = await check_payment_status(order_id)
+    except Exception as e:
+        print(f"⚠️ Orphelin {order_id} : NGSER injoignable, report ({e})")
+        return "wait"
+    code = str(data.get("code", ""))
+    if code == "1":
+        amount = (data.get("data") or {}).get("transaction_amount")
+        return "paid:" + ("" if amount is None else str(amount))
+    if code == "":
+        if created_at and created_at >= datetime.utcnow() - timedelta(days=NO_PROOF_DAYS):
+            return "wait"
+        return "expire_sans_preuve"
+    return "expire_abandonne"

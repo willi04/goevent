@@ -274,6 +274,12 @@ MIGRATIONS = [
         "ALTER TABLE private_event_settings ADD COLUMN IF NOT EXISTS send_requested_at TIMESTAMP, "
         "ADD COLUMN IF NOT EXISTS send_requested_by INTEGER REFERENCES users(id)",
     ),
+    # ── Flux d'argent (29/11) : numéro de réception figé sur la demande de retrait.
+    # Table lue par le tableau de bord orga et le back-office → ALTER à la main sur Neon AVANT le push.
+    (
+        "payout_requests.phone_number (flux d'argent)",
+        "ALTER TABLE payout_requests ADD COLUMN IF NOT EXISTS phone_number VARCHAR(20)",
+    ),
 ]
 
 

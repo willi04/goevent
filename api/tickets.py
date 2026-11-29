@@ -4,6 +4,7 @@ Routeur billets : billet gratuit, scan & validation d'entrée, listes fan.
 Paiement en ligne uniquement (Orange Money via api/payments.py) — le flux
 cash payant (réservation / encaissement / annulation) est supprimé (oct. 2026).
 """
+import math
 import uuid
 from datetime import datetime, timedelta
 
@@ -175,6 +176,8 @@ def reserve_free_ticket(request: Request,
         try:
             prix_base = float(tier.get("price", event.price))
         except (ValueError, TypeError):
+            raise HTTPException(400, "Catégorie de billet invalide")
+        if not math.isfinite(prix_base):   # NaN : « > 0 » faux → billet payant traité comme gratuit
             raise HTTPException(400, "Catégorie de billet invalide")
 
     # Code promo : seul moyen de rendre gratuit un billet payant.

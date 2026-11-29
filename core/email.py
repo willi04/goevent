@@ -278,3 +278,44 @@ def envoyer_mail_desactivation(email_orga, nom_orga, event_title, motif):
         server.quit()
     except Exception as e:
         print(f"❌ Erreur e-mail désactivation : {e}")
+
+
+def envoyer_alerte_numero_retrait(email_orga, nom_orga, ancien, nouveau, montant):
+    """Alerte au titulaire du compte : le numéro Orange Money de réception des retraits a changé
+    (si ce n'est pas lui, son compte est compromis et la cagnotte serait détournée)."""
+    if not settings.SENDER_EMAIL or not settings.SENDER_PASSWORD:
+        print("⚠️ Email credentials missing, skipping email")
+        return
+    def masque(n):
+        n = str(n or "")
+        return ("•" * max(0, len(n) - 4) + n[-4:]) if n else "aucun"
+    montant_txt = f"{int(montant):,}".replace(",", " ")
+    msg = MIMEMultipart()
+    msg["From"] = f"GoEvent <{settings.SENDER_EMAIL}>"
+    msg["To"] = email_orga
+    msg["Subject"] = "Sécurité : numéro de réception de vos retraits modifié"
+    html_body = f"""
+    <html><body style="font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px;">
+      <div style="background:#ffffff; max-width:500px; margin:0 auto; padding:30px; border-radius:20px; border:1px solid #e2e2e2;">
+        <h2 style="color:#00502c; margin:0 0 5px 0;">GoEvent</h2>
+        <p style="color:#1a1c1c; font-size:15px;">Bonjour {_esc(nom_orga) or "cher organisateur"},</p>
+        <p style="color:#4b5563; font-size:14px; line-height:1.6;">Le numéro Orange Money qui reçoit vos retraits vient d'être modifié,
+        avec une demande de retrait de <strong>{montant_txt} FCFA</strong>.</p>
+        <div style="background:#fef2f2; border-left:4px solid #b91c1c; padding:12px 15px; margin:20px 0;">
+          <p style="color:#1a1c1c; font-size:14px; margin:0;">Ancien numéro : <strong>{_esc(masque(ancien))}</strong><br>
+          Nouveau numéro : <strong>{_esc(masque(nouveau))}</strong></p>
+        </div>
+        <p style="color:#4b5563; font-size:14px; line-height:1.6;"><strong>Ce n'est pas vous ?</strong> Répondez immédiatement à cet e-mail
+        ou contactez le support WhatsApp : le retrait sera bloqué avant tout virement. Changez aussi votre code PIN.</p>
+      </div>
+    </body></html>
+    """
+    msg.attach(MIMEText(html_body, "html"))
+    try:
+        server = smtplib.SMTP("smtp.gmail.com", 587, timeout=10)
+        server.starttls()
+        server.login(settings.SENDER_EMAIL, settings.SENDER_PASSWORD)
+        server.send_message(msg)
+        server.quit()
+    except Exception as e:
+        print(f"❌ Erreur e-mail alerte numéro de retrait : {e}")

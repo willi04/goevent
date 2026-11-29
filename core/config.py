@@ -105,8 +105,9 @@ class Settings(BaseSettings):
         
     @property    
     def NGSER_VERIFY_SSL(self) -> bool:
-        # En prod : vérification SSL obligatoire (sécurité des flux d'argent).
-        # En dev/test : tolérée désactivée si l'agrégateur a un certif de test invalide.
-        return self.ENV == "production"
+        # Vérification SSL obligatoire (flux d'argent), coupée SEULEMENT en développement déclaré.
+        # Avant : active seulement si ENV == "production" exactement — une faute de frappe dans ENV
+        # (« prod », « Production ») coupait la vérification en prod.
+        return self.ENV != "development"
         
 settings = Settings()

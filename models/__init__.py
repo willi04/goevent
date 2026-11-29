@@ -5,7 +5,7 @@ from models.auth_session import AuthSession, AuthRefreshToken, AuthRevocation
 from models.event import Event
 from models.refund import RefundRequest
 from models.ticket import Ticket
-from models.payment import Payment, PayoutRequest
+from models.payment import Payment, PayoutRequest, JobLease
 from models.social import Favorite, Follower, Feedback
 from models.partner import PartnerRequest, CancellationRequest
 from models.cms import HomepageContent, AdContract, FundraisingCampaign
@@ -25,7 +25,7 @@ __all__ = [
     "User", "SecurityLog", "PasswordReset",
     "AuthSession", "AuthRefreshToken", "AuthRevocation",
     "Event", "Ticket",
-    "Payment", "PayoutRequest",
+    "Payment", "PayoutRequest", "JobLease",
     "Favorite", "Follower", "Feedback",
     "PartnerRequest", "CancellationRequest",
     "HomepageContent", "AdContract", "FundraisingCampaign",

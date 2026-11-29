@@ -869,6 +869,9 @@
      const now = new Date();
      // const eventTermine = eventDate && eventDate < now;
      const eventTermine = true;
+     // Retrait : 48 h après l'événement (règle serveur, core/payouts.py) — le serveur tranche, ceci informe
+     const retraitOuvreLe = eventDate ? new Date(eventDate.getTime() + 48 * 3600 * 1000) : null;
+     const retraitOuvert = !!(retraitOuvreLe && retraitOuvreLe <= now);
      const isZero = cagnotte <= 0;
      
      // Vérifier si une demande est déjà en cours dans l'historique
@@ -897,10 +900,10 @@
          btnPaiementDisabled = "disabled";
          btnPaiementMessage = "Aucune cagnotte disponible";
          onClickAction = "return false";
-     } else if (!eventTermine) {
+     } else if (!retraitOuvert) {
          btnPaiementClass = "bg-amber-100 text-amber-700 cursor-not-allowed border border-amber-200";
          btnPaiementDisabled = "disabled";
-         btnPaiementMessage = "Disponible après l'événement";
+         btnPaiementMessage = "Disponible 48 h après l'événement";
          iconBtn = "schedule";
          onClickAction = "return false";
      } else {
@@ -925,7 +928,7 @@
          <div class="bg-green-50 p-6 rounded-3xl border border-green-100 my-6 relative overflow-hidden">
            <p class="text-[10px] font-bold text-green-600 uppercase tracking-widest mb-1 relative z-10">Cagnotte NETTE disponible</p>
            <p class="text-3xl font-black text-green-700 relative z-10">${cagnotteFormatee}</p>
-           ${!eventTermine && !isZero ? '<p class="text-xs text-amber-600 mt-2 font-medium relative z-10">⏳ Retrait possible après l\'événement</p>' : ''}
+           ${!retraitOuvert && !isZero ? '<p class="text-xs text-amber-600 mt-2 font-medium relative z-10">⏳ Retrait possible 48 h après l\'événement' + (retraitOuvreLe ? ' (à partir du ' + retraitOuvreLe.toLocaleDateString('fr-FR') + ')' : '') + '</p>' : ''}
          </div>
  
          <button data-on-click="${onClickAction}" ${btnPaiementDisabled}

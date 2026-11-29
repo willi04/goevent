@@ -1,5 +1,7 @@
 
+import hmac
 import json
+import math
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -61,6 +63,8 @@ async def initiate_ngser_payment(
         try:
             prix_base = float(tier.get("price", event.price))
         except (ValueError, TypeError):
+            raise HTTPException(400, "Catégorie de billet invalide")
+        if not math.isfinite(prix_base):   # NaN : « > 0 » faux → billet payant traité comme gratuit
             raise HTTPException(400, "Catégorie de billet invalide")
         tier_name = tier.get("name")
 
@@ -223,10 +227,10 @@ async def ngser_webhook(request: Request, db: Session = Depends(get_db)):
         if not payload:
             payload = dict(request.query_params)
 
-        print("🔔 [WEBHOOK NGSER PAYLOAD] :", payload)
-
         order_id = payload.get("order_id")
-        if not order_id:
+        # Journal : l'identifiant seulement (le payload peut contenir le numéro du payeur)
+        print(f"🔔 [WEBHOOK NGSER] order_id={str(order_id)[:60]!r}")
+        if not order_id or not isinstance(order_id, str) or len(order_id) > 64:
             return {"status": "error", "message": "Aucun order_id reçu"}
 
         # ─────────────────────────────────────────────────────────
@@ -249,6 +253,14 @@ async def ngser_webhook(request: Request, db: Session = Depends(get_db)):
         verified_code = str(status_data.get("code", ""))
         verified_inner = status_data.get("data") or {}
         verified_amount = verified_inner.get("transaction_amount")
+
+        # Route publique : elle ne tranche que les issues CERTAINES (1 = payé, 0/2 = refus
+        # explicite). 3/4/5/6 (en cours, inexistant, délai, inconnu) : laissés à la réconciliation
+        # après le délai de grâce — un « inexistant » à la première seconde ne doit pas libérer
+        # une commande que le fan est encore en train de payer.
+        if verified_code not in ("1", "0", "2"):
+            print(f"🔔 Webhook : {order_id} code={verified_code!r} → laissé à la réconciliation")
+            return {"status": "success", "action": "deferred"}
 
         result = process_ngser_response(
             db=db,
@@ -277,9 +289,22 @@ async def trigger_reconcile(
     Appelé par un cron externe (GitHub Actions), protégé par un secret en header.
     PAS de get_current_user : c'est une machine qui appelle, pas un humain.
     """
-    if not settings.RECONCILE_SECRET or x_reconcile_secret != settings.RECONCILE_SECRET:
+    if not settings.RECONCILE_SECRET or not hmac.compare_digest(
+            (x_reconcile_secret or "").encode(), settings.RECONCILE_SECRET.encode()):
         raise HTTPException(status_code=403, detail="Accès refusé")
 
+    # Deux déclencheurs (cron-job.org toutes les 5 min + GitHub Actions en secours) et plusieurs
+    # instances Render : un seul passage à la fois (bail en base, expire seul après 10 min).
+    from core.reconcile import acquire_lease, release_lease
+    if not acquire_lease(db, "reconcile", seconds=600):
+        return {"status": "skipped", "reason": "réconciliation déjà en cours"}
+    try:
+        return await _reconcile_all(db)
+    finally:
+        release_lease(db, "reconcile")
+
+
+async def _reconcile_all(db: Session) -> dict:
     summary = await reconcile_pending_payments(db)
     # expire_old_orphans n'était appelé NULLE PART : tout checkout OM abandonné
     # >24h gardait sa place pré-réservée À VIE (seats_sold jamais décrémenté).

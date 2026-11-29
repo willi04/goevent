@@ -1,3 +1,4 @@
+import math
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from pydantic import BaseModel, Field, field_validator
@@ -87,7 +88,7 @@ class EventCreate(BaseModel):
                 price = float(t.get("price", 0))
             except (TypeError, ValueError):
                 raise ValueError(f"Prix invalide pour la catégorie {name}")
-            if price < 0 or price > 1_000_000:
+            if not math.isfinite(price) or price < 0 or price > 1_000_000:   # NaN passait les deux bornes
                 raise ValueError(f"Prix hors limites pour la catégorie {name}")
             out.append({**t, "name": name, "price": price})
         return out

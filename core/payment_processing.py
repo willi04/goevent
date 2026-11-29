@@ -8,6 +8,7 @@ Dispatch par préfixe order_id :
   BST-...          → boost organisateur (Chantier 17)
   FBP-...          → pack Facebook Ads (Chantier 17)
 """
+import math
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -20,6 +21,33 @@ from models.payment import Payment, PayoutRequest
 from models.promotion import BoostOrder, FbAdPackage
 from models.user import User
 from models.event import Event
+
+
+# Billets libérés (abandon, échec, délai) : un succès NGSER qui arrive APRÈS = paiement tardif
+RELEASED_TICKET_STATUSES = ("echec_paiement", "expire_abandonne", "expire_sans_preuve", "echec_init_ngser")
+
+
+def montant_lisible(value) -> Optional[float]:
+    """Montant NGSER exploitable : nombre FINI, sinon None (absent, illisible, NaN, infini).
+    Contrôle fail-closed : un statut 1 sans montant lisible n'est JAMAIS validé."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def _alerte_montant_absent(db, kind: str, order_id: str, value) -> dict:
+    """Statut 1 sans montant lisible : ni validé ni libéré, nouvel essai à la prochaine réconciliation."""
+    print(f"🚨 process_ngser {kind} : statut 1 SANS montant lisible {order_id} (reçu={value!r}) → laissé en attente.")
+    try:
+        from core.security import log_security_event
+        log_security_event(db, "ngser_amount_missing", None, None, f"{kind} {order_id} montant={value!r}"[:500])
+    except Exception:
+        pass
+    return {"action": "amount_missing", "order_id": order_id}
 
 
 def process_ngser_response(
@@ -78,16 +106,13 @@ def _process_payout(db, order_id, code, transaction_amount=None):
         return {"action": "skipped", "payout_id": payout.id, "current_status": payout.status}
 
     if code == "1":
-        if transaction_amount is not None:
-            try:
-                recu = float(transaction_amount)
-                attendu = float(payout.amount)
-                if abs(recu - attendu) > 1:
-                    print(f"🚨 process_ngser PAYOUT : montant incohérent {order_id} reçu={recu} attendu={attendu}.")
-                    return {"action": "rejected_amount", "payout_id": payout.id,
-                            "received": recu, "expected": attendu}
-            except (TypeError, ValueError):
-                return {"action": "rejected_amount", "payout_id": payout.id, "reason": "unreadable"}
+        recu, attendu = montant_lisible(transaction_amount), montant_lisible(payout.amount)
+        if recu is None or attendu is None:
+            return _alerte_montant_absent(db, "PAYOUT", order_id, transaction_amount)
+        if abs(recu - attendu) > 1:
+            print(f"🚨 process_ngser PAYOUT : montant incohérent {order_id} reçu={recu} attendu={attendu}.")
+            return {"action": "rejected_amount", "payout_id": payout.id,
+                    "received": recu, "expected": attendu}
 
         payout.status = "paye"
         db.commit()
@@ -125,6 +150,9 @@ def _process_ticket(db, order_id, code, transaction_amount=None):
 
     pending = [t for t in tickets if t.payment_status == "en_attente_om"]
     if not pending:
+        released = [t for t in tickets if t.payment_status in RELEASED_TICKET_STATUSES]
+        if code == "1" and released:
+            return _process_late_ticket(db, order_id, released, transaction_amount)
         return {"action": "skipped", "current_status": tickets[0].payment_status}
 
     ids = [t.id for t in pending]
@@ -145,19 +173,16 @@ def _process_ticket(db, order_id, code, transaction_amount=None):
             ev.seats_sold = max(0, ev.seats_sold - len(pending))
 
     if code == "1":
-        if transaction_amount is not None and payments:
-            try:
-                recu = float(transaction_amount)
-                attendu = float(sum(float(p.amount or 0) for p in payments))
-                if abs(recu - attendu) > 1:
-                    release("echec_paiement")
-                    db.commit()
-                    print(f"🚨 process_ngser : montant incohérent {order_id} reçu={recu} attendu={attendu}.")
-                    return {"action": "rejected_amount", "received": recu, "expected": attendu}
-            except (TypeError, ValueError):
-                release("echec_paiement")
-                db.commit()
-                return {"action": "rejected_amount", "reason": "unreadable"}
+        # Fail-closed : montant NGSER lisible ET montant attendu (somme des Payment) obligatoires
+        recu = montant_lisible(transaction_amount)
+        attendu = montant_lisible(sum(float(p.amount or 0) for p in payments)) if payments else None
+        if recu is None or attendu is None:
+            return _alerte_montant_absent(db, "TICKET", order_id, transaction_amount)
+        if abs(recu - attendu) > 1:
+            release("echec_paiement")
+            db.commit()
+            print(f"🚨 process_ngser : montant incohérent {order_id} reçu={recu} attendu={attendu}.")
+            return {"action": "rejected_amount", "received": recu, "expected": attendu}
 
         for t in pending:
             t.payment_status = "paye"
@@ -196,6 +221,67 @@ def _process_ticket(db, order_id, code, transaction_amount=None):
 
     return {"action": "pending", "code": code}
 
+def _process_late_ticket(db, order_id, released, transaction_amount):
+    """Succès NGSER sur une commande DÉJÀ libérée (abandon, échec, délai) : le fan est débité.
+    Décision CTO (29/11) : billets réactivés s'il reste les places et que l'événement n'a pas
+    commencé ; sinon remboursement intégral (montant débité) créé pour l'admin. Idempotent :
+    les billets quittent les statuts « libérés » dans les deux cas."""
+    from models.refund import RefundRequest
+    from core.security import log_security_event
+
+    payments = db.query(Payment).filter(Payment.transaction_id == order_id).all()
+    by_ticket = {p.ticket_id: p for p in payments}
+    recu = montant_lisible(transaction_amount)
+    attendu = montant_lisible(sum(float(by_ticket[t.id].amount or 0) for t in released if t.id in by_ticket)) \
+        if all(t.id in by_ticket for t in released) else None
+    if recu is None or attendu is None:
+        return _alerte_montant_absent(db, "TICKET TARDIF", order_id, transaction_amount)
+    if abs(recu - attendu) > 1:
+        print(f"🚨 process_ngser TARDIF : montant incohérent {order_id} reçu={recu} attendu={attendu} → vérification manuelle.")
+        log_security_event(db, "late_payment_amount_mismatch", None, released[0].user_id,
+                           f"{order_id} reçu={recu} attendu={attendu}")
+        return {"action": "rejected_amount", "late": True, "received": recu, "expected": attendu}
+
+    n = len(released)
+    event = db.query(Event).filter(Event.id == released[0].event_id).with_for_update().first()
+    peut_reactiver = (
+        event is not None and event.is_active
+        and (event.event_date is None or event.event_date > datetime.utcnow())
+        and (event.total_seats is None or (event.seats_sold or 0) + n <= event.total_seats)
+    )
+    ids = [t.id for t in released]
+    if peut_reactiver:
+        for t in released:
+            t.payment_status = "paye"
+            t.failure_reason = None
+            by_ticket[t.id].status = "completed"
+        event.seats_sold = (event.seats_sold or 0) + n
+        db.commit()
+        log_security_event(db, "late_payment_reinstated", None, released[0].user_id,
+                           f"{order_id} : {n} billet(s) réactivé(s), {int(recu)} FCFA")
+        print(f"✅⏰ process_ngser : paiement tardif {order_id} → {n} billet(s) réactivé(s).")
+        return {"action": "late_reinstated", "ticket_ids": ids}
+
+    user = db.query(User).filter(User.id == released[0].user_id).first()
+    for t in released:
+        p = by_ticket[t.id]
+        db.add(RefundRequest(
+            ticket_id=t.id, user_id=t.user_id, event_id=t.event_id,
+            event_title=(event.title if event else "Événement")[:500],
+            amount=float(p.amount or 0),   # faute de délai côté GoEvent : remboursement intégral
+            phone_number=((user.orange_money or user.phone_number) if user else "")[:20] or "inconnu",
+            status="a_rembourser",
+            admin_note=f"Paiement reçu après libération de la place ({order_id}) : remboursement intégral.",
+        ))
+        t.payment_status = "annule_rembourse_en_attente"
+        p.status = "refund_pending"
+    db.commit()
+    log_security_event(db, "late_payment_refund", None, released[0].user_id,
+                       f"{order_id} : {n} remboursement(s) créé(s), {int(recu)} FCFA")
+    print(f"💸⏰ process_ngser : paiement tardif {order_id} → {n} remboursement(s) à effectuer.")
+    return {"action": "late_refund", "ticket_ids": ids}
+
+
 def _process_boost(db, order_id, code, transaction_amount=None):
     boost = (
         db.query(BoostOrder)
@@ -219,20 +305,15 @@ def _process_boost(db, order_id, code, transaction_amount=None):
         return {"action": "failed", "boost_id": boost.id, "code": code}
 
     if code == "1":
-        if transaction_amount is not None:
-            try:
-                recu = float(transaction_amount)
-                attendu = float(boost.amount_fcfa)
-                if abs(recu - attendu) > 1:
-                    boost.status = "echec_paiement"
-                    db.commit()
-                    print(f"🚨 BOOST : montant incohérent {order_id} reçu={recu} attendu={attendu}.")
-                    return {"action": "rejected_amount", "boost_id": boost.id,
-                            "received": recu, "expected": attendu}
-            except (TypeError, ValueError):
-                boost.status = "echec_paiement"
-                db.commit()
-                return {"action": "rejected_amount", "boost_id": boost.id, "reason": "unreadable"}
+        recu, attendu = montant_lisible(transaction_amount), montant_lisible(boost.amount_fcfa)
+        if recu is None or attendu is None:
+            return _alerte_montant_absent(db, "BOOST", order_id, transaction_amount)
+        if abs(recu - attendu) > 1:
+            boost.status = "echec_paiement"
+            db.commit()
+            print(f"🚨 BOOST : montant incohérent {order_id} reçu={recu} attendu={attendu}.")
+            return {"action": "rejected_amount", "boost_id": boost.id,
+                    "received": recu, "expected": attendu}
 
         now = datetime.utcnow()
         boost.status = "actif"
@@ -268,19 +349,15 @@ def _process_fbpack(db, order_id, code, transaction_amount=None):
         return {"action": "failed", "fbpack_id": pack.id, "code": code}
 
     if code == "1":
-        if transaction_amount is not None:
-            try:
-                recu = float(transaction_amount)
-                attendu = float(pack.total_paid_fcfa)
-                if abs(recu - attendu) > 1:
-                    pack.status = "echec_paiement"
-                    db.commit()
-                    return {"action": "rejected_amount", "fbpack_id": pack.id,
-                            "received": recu, "expected": attendu}
-            except (TypeError, ValueError):
-                pack.status = "echec_paiement"
-                db.commit()
-                return {"action": "rejected_amount", "fbpack_id": pack.id, "reason": "unreadable"}
+        recu, attendu = montant_lisible(transaction_amount), montant_lisible(pack.total_paid_fcfa)
+        if recu is None or attendu is None:
+            return _alerte_montant_absent(db, "FBPACK", order_id, transaction_amount)
+        if abs(recu - attendu) > 1:
+            pack.status = "echec_paiement"
+            db.commit()
+            print(f"🚨 FBPACK : montant incohérent {order_id} reçu={recu} attendu={attendu}.")
+            return {"action": "rejected_amount", "fbpack_id": pack.id,
+                    "received": recu, "expected": attendu}
 
         pack.status = "paye_attente_cm"
         db.commit()

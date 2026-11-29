@@ -1,4 +1,4 @@
-"""models/payment.py — Payment, PayoutRequest"""
+"""models/payment.py — Payment, PayoutRequest, JobLease"""
 from datetime import datetime
 from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey
 from core.database import Base
@@ -27,3 +27,13 @@ class PayoutRequest(Base):
     created_at   = Column(DateTime, default=datetime.utcnow)
     payment_ref  = Column(String, nullable=True, index=True)
     processed_at = Column(DateTime, nullable=True, index=True)
+    # Numéro Orange Money figé à la DEMANDE (avant : relu au moment du virement, modifiable entre-temps)
+    phone_number = Column(String(20), nullable=True)
+
+
+class JobLease(Base):
+    """Bail d'exécution d'une tâche planifiée (une seule instance à la fois, expire seul si l'instance
+    meurt). Remplace un verrou consultatif Postgres, peu fiable derrière un pool de connexions."""
+    __tablename__ = "job_leases"
+    name         = Column(String(40), primary_key=True)
+    locked_until = Column(DateTime, nullable=True)

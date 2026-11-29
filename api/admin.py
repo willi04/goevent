@@ -184,7 +184,8 @@ async def get_all_payouts(db: Session = Depends(get_db),
             "amount": p.amount,
             "status": p.status,
             "org_name": (orga.org_name or orga.full_name) if orga else "Inconnu",
-            "phone_number": (orga.orange_money or orga.phone_number) if orga else "Non renseigné",
+            # Numéro qui recevra réellement le virement (figé à la demande)
+            "phone_number": p.phone_number or ((orga.orange_money or orga.phone_number) if orga else "Non renseigné"),
             "created_at": p.created_at,
         })
     return result
@@ -212,6 +213,20 @@ async def validate_payout(request: Request, payout_id: int, db: Session = Depend
     if payout.status != "en_attente":
         raise HTTPException(status_code=400, detail=f"Statut non traitable : {payout.status}")
 
+    # Recontrôle complet AU MOMENT du virement (la demande peut dater : remboursements, annulation,
+    # autre demande entre-temps). Montant fini, couvert par le disponible actuel, règle des 48 h.
+    from core.payouts import controle_retrait, montant_fini
+    event = db.query(Event).filter(Event.id == payout.event_id).first()
+    montant = montant_fini(payout.amount)
+    if montant is None or montant <= 0:
+        raise HTTPException(status_code=400, detail="Montant de la demande illisible : traitement manuel.")
+    dispo, refus = controle_retrait(db, event, exclude_id=payout.id)
+    if refus:
+        raise HTTPException(status_code=409, detail=f"Retrait bloqué : {refus}")
+    if montant > dispo + 1:
+        raise HTTPException(status_code=409,
+            detail=f"Retrait bloqué : {int(montant)} FCFA demandés, {int(dispo)} FCFA disponibles aujourd'hui.")
+
     # Génération de l'order_id AVANT la transition de statut pour persister les
     # deux atomiquement (invariant : status=en_cours ⇒ payment_ref non-null,
     # indispensable au filet cron reconcile).
@@ -222,7 +237,9 @@ async def validate_payout(request: Request, payout_id: int, db: Session = Depend
     db.commit()
 
     orga = db.query(User).filter(User.id == payout.organizer_id).first()
-    phone_number = orga.orange_money if (orga and orga.orange_money) else (orga.phone_number if orga else None)
+    # Numéro figé à la demande (alerte e-mail envoyée à ce moment-là) ; anciennes demandes : profil
+    phone_number = payout.phone_number or (
+        orga.orange_money if (orga and orga.orange_money) else (orga.phone_number if orga else None))
     if not phone_number:
         payout.status = "en_attente"
         db.commit()
@@ -231,7 +248,7 @@ async def validate_payout(request: Request, payout_id: int, db: Session = Depend
     try:
         status_code, response_data, raw_text = await create_withdrawal_session(
             order_id=withdrawal_id,
-            amount=int(payout.amount),
+            amount=int(montant),
             customer_phone=phone_number,
         )
 
@@ -265,7 +282,7 @@ async def validate_payout(request: Request, payout_id: int, db: Session = Depend
             log_security_event(db, "payout_ambiguous", request, current_user.id,
                                f"Payout {payout.id} réponse ambiguë HTTP {status_code} ({withdrawal_id})")
             raise HTTPException(status_code=502,
-                detail="Réponse NGSER ambiguë : retrait laissé EN COURS, vérification automatique sous 15-30 min. Ne pas relancer.")
+                detail="Réponse NGSER ambiguë : retrait laissé EN COURS, vérification automatique sous quelques minutes. Ne pas relancer.")
 
     except HTTPException:
         raise
@@ -333,6 +350,11 @@ def approve_cancellation(request_id: int, request: Request, db: Session = Depend
             f"a déjà été versé à l'organisateur. Récupérez d'abord les fonds, "
             f"puis traitez manuellement."
         )
+    # Virement EN VOL (en_cours) : issue inconnue tant que NGSER n'a pas tranché → on attend
+    if db.query(PayoutRequest.id).filter(PayoutRequest.event_id == event.id,
+                                         PayoutRequest.status == "en_cours").first():
+        raise HTTPException(409, "Impossible d'annuler maintenant : un retrait est en cours de virement. "
+                                 "Réessayez après sa confirmation (quelques minutes).")
 
     # 🔒 GARDE : annuler les payouts en_attente sur cet event
     db.query(PayoutRequest).filter(
@@ -365,6 +387,10 @@ def approve_cancellation(request_id: int, request: Request, db: Session = Depend
 
     refunds_created = 0
     emails_queued = []
+    # Paiements des billets en UNE requête (avant : une par billet dans la boucle)
+    online_ids = [t.id for t in tickets_paye_online]
+    payments_map = {p.ticket_id: p for p in db.query(Payment).filter(Payment.ticket_id.in_(online_ids)).all()} \
+        if online_ids else {}
 
     # 1. Remboursements pour les paiements Orange Money en ligne
     #    On rembourse uniquement le prix de base (pas les 4% frais GoEvent)
@@ -373,7 +399,7 @@ def approve_cancellation(request_id: int, request: Request, db: Session = Depend
         if not user:
             continue
         
-        payment = db.query(Payment).filter(Payment.ticket_id == ticket.id).first()
+        payment = payments_map.get(ticket.id)
         prix_base = payment.base_price if payment else (ticket.cash_amount or event.price)
         
         refund = RefundRequest(

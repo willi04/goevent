@@ -33,6 +33,7 @@ définies dans `core/migrations.py` et exécutées au démarrage du backend.
 | `tickets` | `ticket.py` | Billets réservés ou payés |
 | `payments` | `payment.py` | Traces des paiements NGSER (audit) |
 | `payout_requests` | `payment.py` | Demandes de retrait organisateur |
+| `job_leases` | `payment.py` | Bail des tâches planifiées (réconciliation) |
 | `refund_requests` | `refund.py` | Demandes de remboursement fan |
 | `promo_codes` | `promo.py` | Codes promotionnels créés par les organisateurs |
 | `promo_usages` | `promo.py` | Traces d'utilisation des codes promo |
@@ -189,7 +190,12 @@ Colonnes essentielles :
                     ┌────────────────────────┐
                     │ echec_paiement         │
                     │ expire_abandonne       │
-                    └────────────────────────┘
+                    │ expire_sans_preuve (7j)│
+                    └───────────┬────────────┘
+                                │ succès NGSER tardif
+                                ▼
+                    paye (place encore libre, événement à venir)
+                    ou annule_rembourse_en_attente (remboursement intégral)
 
                     ┌─────────────────┐
                     │ Réservation cash│
@@ -242,7 +248,11 @@ Demandes de retrait des organisateurs vers leur compte Orange Money.
 
 Colonnes essentielles :
 
-- `event_id`, `organizer_id`, `amount` : contexte du retrait.
+- `event_id`, `organizer_id`, `amount` : contexte du retrait. `amount` est
+  calculé par le serveur (tout le disponible, `core/payouts.py`), jamais lu
+  du navigateur ; toujours un nombre fini.
+- `phone_number` : numéro Orange Money figé à la demande (29/11/2026) ; le
+  virement part vers lui. Nul sur les demandes plus anciennes (profil).
 - `status` : `en_attente` (créé par l'orga, à valider par admin),
   `en_cours` (validation admin faite, session NGSER B2C initiée),
   `paye` (webhook NGSER confirmé), retour à `en_attente` en cas
@@ -254,6 +264,13 @@ Colonnes essentielles :
 ⚠️ **Invariant** : `status = "en_cours"` implique `payment_ref` non-nul.
 Les deux transitions sont commit dans la même transaction, garantissant
 que le cron peut toujours retrouver l'order_id d'un retrait en cours.
+
+### `job_leases`
+
+Bail d'exécution des tâches planifiées (`name` clé primaire,
+`locked_until`). `reconcile` : un seul passage de la réconciliation à la
+fois, quel que soit le déclencheur ou l'instance ; le bail expire seul
+(10 min) si l'instance meurt.
 
 ### `promo_codes` et `promo_usages`
 

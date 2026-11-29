@@ -75,7 +75,7 @@
         ></a
       >
       <button
-        onclick="toggleMobileMenu()"
+        data-on-click="toggleMobileMenu()"
         class="p-2 text-gray-500 hover:text-primary rounded-full hover:bg-gray-50 transition-colors"
       >
         <span class="material-symbols-outlined" style="font-size: 32px">menu</span>
@@ -84,7 +84,7 @@
 
     <!-- Drawer mobile -->
     <div id="mobile-menu" class="md:hidden fixed inset-0 z-50 hidden opacity-0 transition-opacity duration-300">
-      <div class="absolute inset-0" onclick="toggleMobileMenu()"></div>
+      <div class="absolute inset-0" data-on-click="toggleMobileMenu()"></div>
       <div
         id="mobile-drawer"
         class="absolute right-0 top-0 bottom-0 w-[86%] max-w-[340px] rounded-l-3xl bg-white shadow-2xl transform translate-x-full transition-transform duration-[400ms] ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col px-4 py-4 overflow-y-auto overscroll-contain"
@@ -182,59 +182,9 @@
 
     <div id="footer"></div>
 
-    <script src="bt-api.js?v=2026112907"></script>
-    <script>
-      // Composants desktop
-      if (document.getElementById("navbar")) {
-        document.getElementById("navbar").innerHTML = btNavbar("");
-      }
-      if (document.getElementById("footer")) {
-        document.getElementById("footer").innerHTML = btFooter();
-      }
-
-      // Composants mobiles centralisés (bt-api.js)
-      if (typeof btMobileDrawerHeader === "function") {
-        var hdrEl = document.getElementById("mobile-drawer-header");
-        if (hdrEl) hdrEl.innerHTML = btMobileDrawerHeader();
-      }
-      if (typeof btMobileAuthSection === "function") {
-        var ctaEl = document.getElementById("mobile-drawer-auth-cta");
-        if (ctaEl) ctaEl.innerHTML = btMobileAuthSection();
-      }
-      if (typeof btMobileDrawerSections === "function") {
-        var drawerSecEl = document.getElementById("mobile-drawer-sections");
-        if (drawerSecEl) drawerSecEl.innerHTML = btMobileDrawerSections();
-      }
-      if (typeof btMobileBottomNav === "function") {
-        var bnEl = document.getElementById("bottom-nav-mobile");
-        if (bnEl) bnEl.innerHTML = btMobileBottomNav("");
-      }
-      // Liens du tiroir (composant centralisé bt-api.js, même liste que la navbar)
-      if (typeof btMobileDrawerLinks === "function") {
-        var dlEl = document.getElementById("mobile-drawer-links");
-        if (dlEl) dlEl.innerHTML = btMobileDrawerLinks("");
-      }
-
-      // Toggle drawer mobile
-      function toggleMobileMenu() {
-        const menu = document.getElementById("mobile-menu");
-        const drawer = document.getElementById("mobile-drawer");
-        if (menu.classList.contains("hidden")) {
-          menu.classList.remove("hidden");
-          setTimeout(() => {
-            menu.classList.remove("opacity-0");
-            drawer.classList.remove("translate-x-full");
-          }, 10);
-        } else {
-          menu.classList.add("opacity-0");
-          drawer.classList.add("translate-x-full");
-          setTimeout(() => {
-            menu.classList.add("hidden");
-          }, 300);
-        }
-      }
-    </script>
+    <script src="bt-api.js?v=2026112908"></script>
+    <script src="/js/mentions-1.js?v=2026112908"></script>
       <!-- Contenu éditable depuis le back-office (après bt-api.js : réutilise BT_API) -->
-    <script src="cms.js?v=20261129" defer></script>
+    <script src="cms.js?v=2026112908" defer></script>
 </body>
 </html>

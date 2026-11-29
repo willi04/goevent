@@ -137,7 +137,7 @@ function _btResolveAction(name, auto) {
   if (window.BT_AUTO_ACTIONS_LAZY) { btActionsLazy(window.BT_AUTO_ACTIONS_LAZY, true); window.BT_AUTO_ACTIONS_LAZY = null; }
   if (!Object.prototype.hasOwnProperty.call(reg, parts[0])) return null;
   var ctx = null, cur = reg[parts[0]];
-  if (cur && typeof cur === "object" && typeof cur.get === "function") cur = cur.get();
+  if (cur && typeof cur === "object" && typeof cur.get === "function") { try { cur = cur.get(); } catch (e) { return null; } }
   // btAuth.logout : propriétés propres seulement (ni prototype, ni constructor → Function)
   for (var k = 1; k < parts.length; k++) {
     if (cur == null || typeof cur !== "object" || !Object.prototype.hasOwnProperty.call(cur, parts[k])) return null;

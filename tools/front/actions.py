@@ -10,7 +10,8 @@ Pour chaque page de PAGES (web/<page>.html) et les scripts locaux qu'elle charge
   4. chaque action appelée (HTML et gabarits JS) est enregistrée : btActions / btActionsLazy /
      BT_SAFE_ACTIONS de bt-api.js, ou window.BT_ACTIONS_LAZY des scripts de la page ;
      data-on-error / data-on-load : actions automatiques seulement (BT_SAFE_ACTIONS,
-     BT_AUTO_ACTIONS_LAZY).
+     BT_AUTO_ACTIONS_LAZY) ;
+  5. page de l'App Shell (web/sw.js) : ses scripts web/js/ y figurent avec le même ?v=.
 Règles : docs/05 (Actions déclaratives).
 """
 import html
@@ -21,8 +22,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "web"
 
-# Pages converties (lot 7a). Le lot 7b ajoute les autres pages jusqu'à couvrir tout web/*.html.
-PAGES = ["admin", "admin-login"]
+# Pages converties (lots 7a, 7b-1). Le lot 7b-2 ajoute les autres pages jusqu'à couvrir tout web/*.html.
+PAGES = ["admin", "admin-login",
+         # lot 7b-1 : pages publiques et connexion
+         "a_propos", "cgu", "confidentialite", "mentions", "remboursements", "centre_aide", "feedback", "follow",
+         "index", "event", "event_detail", "partenaire", "invitations", "login", "signup"]
 # Toujours chargés avec les pages (gabarits partagés)
 SHARED = ["bt-api.js", "cms.js", "pwa.js", "auth-guard.js"]
 
@@ -183,6 +187,7 @@ INLINE_SCRIPT = re.compile(r"<script\b(?![^>]*\bsrc\s*=)([^>]*)>", re.I)
 DATA_TYPES = re.compile(r"type\s*=\s*[\"']application/(?:ld\+)?json[\"']", re.I)
 HTML_HANDLER = re.compile(r"<[a-zA-Z][^>]*?\son[a-z]+\s*=", re.S)
 JS_HANDLER = re.compile(r"""(?<![.\w$])on[a-z]{3,}\s*=\s*\\?["']""")
+JS_SET_HANDLER = re.compile(r"""setAttribute\(\s*["']on[a-z]+["']""")
 JS_URL = re.compile(r"javascript:", re.I)
 HTML_DATA_ON = re.compile(r"""\sdata-on-([a-z]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 JS_DATA_ON = re.compile(r"""data-on-([a-z]+)=(\\?")(.*?)\2""")
@@ -217,6 +222,13 @@ def names_in_js_value(val):
 def check():
     errors = []
     rel = lambda p: p.relative_to(ROOT).as_posix()
+    shared_paths = {WEB / f for f in SHARED}
+    # Un gabarit d'un script partagé peut ne servir que sur une page (FAQ de cms.js → centre_aide) :
+    # ses actions sont contrôlées contre l'union des enregistrements de toutes les pages.
+    all_js = set(shared_paths)
+    for page in PAGES:
+        all_js.update(local_scripts((WEB / (page + ".html")).read_text(encoding="utf-8")))
+    union_normal, union_auto = registered(p.read_text(encoding="utf-8") for p in all_js)
     for page in PAGES:
         hp = WEB / (page + ".html")
         h = hp.read_text(encoding="utf-8")
@@ -235,11 +247,12 @@ def check():
         if JS_URL.search(h):
             errors.append("%s : URL javascript:" % rel(hp))
 
-        def need(name, ev, where):
+        def need(name, ev, where, shared=False):
+            n_reg, a_reg = (union_normal, union_auto) if shared else (normal, auto)
             if ev in AUTO_EVENTS:
-                if name not in auto:
+                if name not in a_reg:
                     errors.append("%s : data-on-%s « %s » n'est pas une action automatique" % (where, ev, name))
-            elif name.split(".")[0] not in normal:
+            elif name.split(".")[0] not in n_reg:
                 errors.append("%s : action non enregistrée « %s »" % (where, name))
 
         for m in HTML_DATA_ON.finditer(h):
@@ -252,14 +265,27 @@ def check():
                 errors.append("%s:%d : data-on-%s invalide (%s) : %s" % (rel(hp), line, ev, e, val))
 
         for p, txt in texts.items():
-            for rx, what in ((JS_HANDLER, "gestionnaire en ligne dans un gabarit"), (JS_URL, "URL javascript:")):
+            for rx, what in ((JS_HANDLER, "gestionnaire en ligne dans un gabarit"), (JS_SET_HANDLER, "setAttribute(\"on…\")"),
+                             (JS_URL, "URL javascript:")):
                 for m in rx.finditer(txt):
                     if not in_comment(txt, m.start()):
                         errors.append("%s:%d : %s" % (rel(p), txt[:m.start()].count("\n") + 1, what))
+            for m in re.finditer(r"""setAttribute\(\s*["']data-on-([a-z]+)["']\s*,\s*["']([^"']*)["']""", txt):
+                for name in names_in_js_value(m.group(2)):
+                    need(name, m.group(1), "%s:%d" % (rel(p), txt[:m.start()].count("\n") + 1), p in shared_paths)
             for m in JS_DATA_ON.finditer(txt):
                 line = txt[:m.start()].count("\n") + 1
                 for name in names_in_js_value(m.group(3)):
-                    need(name, m.group(1), "%s:%d" % (rel(p), line))
+                    need(name, m.group(1), "%s:%d" % (rel(p), line), p in shared_paths)
+    # Service worker : une page de l'App Shell s'ouvre hors ligne ; ses scripts extraits doivent y être aussi
+    sw = (WEB / "sw.js").read_text(encoding="utf-8")
+    shell = set(re.findall(r'^\s*"(/[^"]*)"', sw[sw.index("const APP_SHELL"):sw.index("];", sw.index("const APP_SHELL"))], re.M))
+    for page in PAGES:
+        if "/%s.html" % page not in shell:
+            continue
+        for src in SCRIPT_SRC.findall((WEB / (page + ".html")).read_text(encoding="utf-8")):
+            if src.startswith("/js/") and src not in shell:
+                errors.append("web/sw.js : APP_SHELL sans %s (script de /%s.html, page en cache hors ligne)" % (src, page))
     return sorted(set(errors))
 
 

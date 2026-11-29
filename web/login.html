@@ -28,10 +28,7 @@
       }
     </style>
     <script src="auth-guard.js?v=2026112903"></script>
-    <script>
-        if (typeof requireGuest === "function") requireGuest();
-        if (typeof showAuthMessage === "function") showAuthMessage();
-    </script>
+    <script src="/js/login-1.js?v=2026112908"></script>
     <link rel="stylesheet" href="/css/tw-site-r.css?v=20261129" />
   </head>
   <body
@@ -139,10 +136,7 @@
           </header>
           <form
             class="space-y-6"
-            onsubmit="
-              event.preventDefault();
-              doLogin();
-            "
+            data-on-submit="return false; doLogin()"
           >
             <div class="space-y-2">
               <label
@@ -165,7 +159,7 @@
                   id="phone"
                   inputmode="numeric"
                   maxlength="8"
-                  oninput="this.value = this.value.replace(/[^0-9]/g, '')"
+                  data-on-input="digitsOnly(this)"
                 />
               </div>
             </div>
@@ -178,7 +172,7 @@
                 <a
                   class="text-xs font-bold text-primary hover:underline"
                   href="#"
-                  onclick="openForgotModal()"
+                  data-on-click="openForgotModal()"
                    data-cms="login.013">Oublié ?</a
                 >
               </div>
@@ -199,7 +193,7 @@
                   id="pin"
                   inputmode="numeric"
                   pattern="\d{6}"
-                  oninput="this.value = this.value.replace(/[^0-9]/g, '')"
+                  data-on-input="digitsOnly(this)"
                 />
               </div>
             </div>
@@ -208,7 +202,7 @@
                   src="icons/orange-money-log[1].png"
                   class="w-11 h-11 rounded-2xl object-contain shadow-sm"
                   alt="Orange Money"
-                  onerror="this.outerHTML='<div class=&quot;w-14 h-14 bg-om-primary rounded-2xl flex items-center justify-center shadow-sm&quot;><span class=&quot;material-symbols-outlined text-white text-3xl&quot; style=&quot;font-variation-settings: \'FILL\' 1&quot;>payments</span></div>'"
+                  data-on-error="imgOmLogo(this)"
                  data-cms-img="login.img03"/>
               <p class="text-sm text-on-secondary-fixed-variant leading-tight">
                 <span data-cms="login.015">Connectez-vous avec vos identifiants sécurisés</span>
@@ -249,7 +243,7 @@
           id="forgot-card"
         >
           <button
-            onclick="closeForgotModal()"
+            data-on-click="closeForgotModal()"
             class="absolute top-5 right-5 text-gray-400 hover:text-gray-900 transition-colors bg-gray-50 rounded-full w-8 h-8 flex items-center justify-center"
           >
             <span class="material-symbols-outlined text-[20px]">close</span>
@@ -279,7 +273,7 @@
                 class="w-full px-4 py-4 bg-gray-50 border border-gray-100 rounded-xl focus:ring-2 focus:ring-primary/20 transition-all font-bold text-center text-gray-900 outline-none"
               />
               <button
-                onclick="sendForgotCode()"
+                data-on-click="sendForgotCode()"
                 id="btn-forgot-send"
                 class="w-full py-4 bg-primary text-white font-bold rounded-xl shadow-lg shadow-primary/20 active:scale-95 transition-all"
               >
@@ -332,7 +326,7 @@
                 />
               </div>
               <button
-                onclick="resetPassword()"
+                data-on-click="resetPassword()"
                 id="btn-forgot-reset"
                 class="w-full py-4 bg-primary text-white font-bold rounded-xl shadow-lg shadow-primary/20 active:scale-95 transition-all"
               >
@@ -344,218 +338,10 @@
       </div>
     </main>
 
-    <script src="bt-api.js?v=2026112907"></script>
+    <script src="bt-api.js?v=2026112908"></script>
     <script src="pwa.js"></script>
-    <script>
-
-      async function doLogin() {
-        var phoneInput = document.getElementById("phone");
-        var pinInput = document.getElementById("pin");
-        if (!phoneInput || !pinInput) return;
-
-        var phone = phoneInput.value.trim().replace(/[^0-9]/g, "");
-        var pin = pinInput.value.trim();
-
-        if (!phone) {
-          btToast("Numéro de téléphone requis", "error");
-          phoneInput.focus();
-          return;
-        }
-        if (phone.length !== 8) {
-          btToast("Le numéro doit comporter exactement 8 chiffres", "error");
-          phoneInput.focus();
-          return;
-        }
-        var allowedPrefixes = ["70", "72", "73", "74", "75", "76", "77"];
-        if (allowedPrefixes.indexOf(phone.substring(0, 2)) === -1) {
-          btToast("Préfixe invalide (70, 72, 73, 74, 75, 76 ou 77)", "error");
-          phoneInput.focus();
-          return;
-        }
-        if (pin.length !== 6 || !/^\d{6}$/.test(pin)) {
-          btToast("Le PIN doit comporter exactement 6 chiffres", "error");
-          pinInput.focus();
-          return;
-        }
-
-        var btn = document.getElementById("btn-login");
-        if (!btn) return;
-        var originalHTML = btn.innerHTML;
-        btn.innerHTML = "Connexion en cours...";
-        btn.disabled = true;
-
-        try {
-          var formattedPhone = phone.startsWith("+236")
-            ? phone
-            : "+236" + phone;
-          // Mode cookie : jeton de renouvellement en cookie HttpOnly, rien dans le navigateur.
-          var responseData = await btApi.post("/auth/login", {
-            phone_number: formattedPhone,
-            pin_code: pin,
-          }, { headers: { "X-GoEvent-Auth": "cookie" } });
-
-          btAuth.setSession(responseData.access_token, responseData.user);
-          btToast("Connexion réussie ! Redirection...");
-
-          setTimeout(function () {
-            window.location.href = btDashRoute(
-              responseData.user && responseData.user.role,
-            );
-          }, 700);
-        } catch (error) {
-          btToast(error.message || "Erreur de connexion", "error");
-          btn.innerHTML = originalHTML;
-          btn.disabled = false;
-        }
-      }
-      // --- LOGIQUE MOT DE PASSE OUBLIÉ ---
-
-      function openForgotModal() {
-        const modal = document.getElementById("forgot-modal");
-        const card = document.getElementById("forgot-card");
-
-        // Réinitialisation de l'affichage (retour à l'étape 1)
-        document.getElementById("forgot-step-1").classList.remove("hidden");
-        document.getElementById("forgot-step-2").classList.add("hidden");
-        document.getElementById("forgot-email").value = "";
-        document.getElementById("forgot-code").value = "";
-        document.getElementById("forgot-new-pin").value = "";
-
-        // Animation d'ouverture
-        modal.classList.remove("hidden");
-        modal.classList.add("flex");
-        setTimeout(() => {
-          modal.classList.remove("opacity-0");
-          card.classList.remove("scale-95");
-        }, 10);
-      }
-
-      function closeForgotModal() {
-        const modal = document.getElementById("forgot-modal");
-        const card = document.getElementById("forgot-card");
-
-        try { sessionStorage.removeItem("goevent_reset_email"); } catch (e) {}
-
-        // Animation de fermeture
-        modal.classList.add("opacity-0");
-        card.classList.add("scale-95");
-        setTimeout(() => {
-          modal.classList.add("hidden");
-          modal.classList.remove("flex");
-        }, 300);
-      }
-
-      async function sendForgotCode() {
-        const email = document.getElementById("forgot-email").value.trim();
-        if (!email || !email.includes("@")) {
-          if (typeof btToast === "function")
-            btToast("Veuillez entrer un email valide.", "error");
-          return;
-        }
-
-        const btn = document.getElementById("btn-forgot-send");
-        const origText = btn.innerHTML;
-        btn.innerHTML =
-          '<span class="material-symbols-outlined animate-spin align-middle mr-2">sync</span>Envoi...';
-        btn.disabled = true;
-
-        try {
-          // APPEL AU SERVEUR (Étape 1)
-          await btApi.post("/auth/forgot-password", { email: email });
-
-          if (typeof btToast === "function")
-            btToast("Code envoyé ! Vérifiez votre boîte mail.", "success");
-
-          // Reprise à l'étape 2 si l'onglet est rechargé (retour de l'appli mail) : onglet seulement
-          try { sessionStorage.setItem("goevent_reset_email", email); } catch (e) {}
-
-          // On passe à l'étape 2
-          document.getElementById("forgot-step-1").classList.add("hidden");
-          document.getElementById("forgot-step-2").classList.remove("hidden");
-        } catch (e) {
-          if (typeof btToast === "function")
-            btToast(e.message || "Cet email n'est pas reconnu.", "error");
-        } finally {
-          btn.innerHTML = origText;
-          btn.disabled = false;
-        }
-      }
-
-      async function resetPassword() {
-        const email = document.getElementById("forgot-email").value.trim();
-        const code = document
-          .getElementById("forgot-code")
-          .value.trim()
-          .toUpperCase();
-        const newPin = document.getElementById("forgot-new-pin").value.trim();
-
-        if (code.length !== 6) {
-          if (typeof btToast === "function")
-            btToast("Le code doit contenir exactement 6 lettres.", "error");
-          return;
-        }
-       if (!/^\d{6}$/.test(newPin)) {
-          if (typeof btToast === "function")
-            btToast("Le PIN doit contenir exactement 6 chiffres.", "error");
-          return;
-        }
-
-        const btn = document.getElementById("btn-forgot-reset");
-        const origText = btn.innerHTML;
-        btn.innerHTML = "Validation...";
-        btn.disabled = true;
-
-        try {
-          // APPEL AU SERVEUR (Étape 2)
-          await btApi.post("/auth/reset-password", {
-            email: email,
-            code: code,
-            new_password: newPin,
-          });
-
-          if (typeof btToast === "function")
-            btToast(
-              "Code PIN modifié ! Connectez-vous avec votre nouveau code.",
-              "success",
-            );
-
-          try { sessionStorage.removeItem("goevent_reset_email"); } catch (e) {}
-
-          closeForgotModal();
-          
-          // Focus auto sur le champ téléphone après reset
-          setTimeout(function() {
-            var phoneInput = document.getElementById("phone");
-            if (phoneInput) phoneInput.focus();
-          }, 400);
-          
-        } catch (e) {
-          if (typeof btToast === "function")
-            btToast(e.message || "Code invalide ou expiré.", "error");
-        } finally {
-          btn.innerHTML = origText;
-          btn.disabled = false;
-        }
-      }
-      // NOUVEAU : Vérification de sauvegarde au chargement de la page
-      document.addEventListener("DOMContentLoaded", () => {
-        let emailEnAttente = null;
-        try { emailEnAttente = sessionStorage.getItem("goevent_reset_email"); } catch (e) {}
-
-        if (emailEnAttente) {
-          // On remplit le champ caché
-          document.getElementById("forgot-email").value = emailEnAttente;
-
-          // On ouvre la modale
-          openForgotModal();
-
-          // On saute directement à l'étape 2 (saisie du code)
-          document.getElementById("forgot-step-1").classList.add("hidden");
-          document.getElementById("forgot-step-2").classList.remove("hidden");
-        }
-      });
-    </script>
+    <script src="/js/login-2.js?v=2026112908"></script>
       <!-- Contenu éditable depuis le back-office (après bt-api.js : réutilise BT_API) -->
-    <script src="cms.js?v=20261129" defer></script>
+    <script src="cms.js?v=2026112908" defer></script>
 </body>
 </html>

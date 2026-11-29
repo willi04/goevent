@@ -138,7 +138,7 @@
         item.setAttribute("data-cat", it.category);
         var btn = document.createElement("button");
         btn.className = "w-full text-left p-5 flex justify-between items-center gap-4 hover:bg-gray-50 transition-colors";
-        btn.setAttribute("onclick", "toggleFaq(this)");
+        btn.setAttribute("data-on-click", "toggleFaq(this)");
         var q = document.createElement("span");
         q.className = "font-bold text-gray-900 text-sm md:text-base";
         q.textContent = it.question;

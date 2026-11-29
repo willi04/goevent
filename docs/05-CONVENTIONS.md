@@ -407,13 +407,15 @@ neuve au premier chargement après déploiement.
 ### Actions déclaratives (pas de JavaScript en ligne)
 
 Objectif : CSP `script-src 'self'` sans `'unsafe-inline'`. Pages converties
-(lot 7a : `admin.html`, `admin-login.html` ; lot 7b : toutes) :
+(lot 7a : back-office ; lot 7b-1 : pages publiques, connexion, inscription ;
+lot 7b-2 : toutes) :
 
 - **Aucun `<script>` sans `src`** (sauf blocs de données `application/json`,
   `application/ld+json`). Le code d'une page vit dans `web/js/<page>-<n>.js`,
   chargé à la même place que l'ancien bloc, avec le `?v=` des scripts de la page.
 - **Aucun `onclick=`, `onchange=`, `onerror=`…**, ni dans le HTML ni dans un
-  gabarit écrit en chaîne JS, ni d'URL `javascript:`. À la place :
+  gabarit écrit en chaîne JS, ni par `setAttribute("onclick", …)`, ni d'URL
+  `javascript:`. À la place :
   `<button data-on-click="showTab('finance')">`. Événements : `click`,
   `change`, `input`, `submit`, `error`, `load`.
 - Valeur = appels séparés par `;` vers des fonctions **enregistrées**, avec des
@@ -434,6 +436,8 @@ Objectif : CSP `script-src 'self'` sans `'unsafe-inline'`. Pages converties
 - Les arguments interpolés dans un gabarit restent échappés (`_btEscapeHtml`,
   `Number()`) : l'interpréteur limite ce qu'un HTML injecté peut appeler, il
   n'excuse pas l'injection.
+- Page de l'App Shell (`APP_SHELL` de `web/sw.js`) : ses scripts `web/js/`
+  y figurent avec le même `?v=`, sinon elle s'ouvre hors ligne sans son code.
 - Contrôle : `python tools/front/actions.py check` (CI) ; une page convertie
   s'ajoute à `PAGES` dans ce fichier.
 

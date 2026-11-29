@@ -250,6 +250,15 @@ même verrou que le PIN (5 → 15 min) ; anti-rejeu ; secret chiffré (Fernet,
 clé dérivée de `SECRET_KEY`) ; 10 codes de secours à usage unique (empreintes
 seules). L'admin réinitialise la 2FA d'un staff (`/admin/staff/{id}/reset-2fa`).
 
+**Sécurité du compte** (lot 4, `btShowSecurity()` dans `bt-api.js`) : pour tous
+les rôles — menu du compte, tiroir mobile, paramètres des tableaux de bord,
+en-tête du back-office. Double authentification (activer, nouveaux codes de
+secours, désactiver hors équipe) et appareils connectés (`GET /auth/sessions`,
+`DELETE /auth/sessions/{id}`, `POST /auth/sessions/revoke-others` ; chaque
+session indique si elle a été ouverte avec le code). Back-office :
+bouton « Appareils » sur chaque utilisateur et membre de l'équipe
+(`/admin/users/{id}/sessions*`).
+
 ### Flux 2 : Achat d'un billet
 
 Le fan sélectionne un événement, choisit une catégorie de billet (tier)

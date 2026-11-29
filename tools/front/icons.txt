@@ -50,6 +50,7 @@ close
 code
 colors
 comment
+computer
 conditions
 confirmation_number
 contacts

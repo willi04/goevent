@@ -311,6 +311,7 @@
      <td><span class="text-xs text-gray-500">${_btEscapeHtml(u.email) || "—"}</span></td>
      <td><span class="text-xs text-gray-400">${u.created_at ? new Date(u.created_at).toLocaleDateString("fr-FR") : "—"}</span></td>
      <td>
+       <button data-on-click="showUserSessions(${Number(u.id)}, ${_btEscapeHtml(JSON.stringify(u.name || u.phone || ""))})" class="action-btn text-xs" style="background:#f3f4f6;color:#374151" title="Sessions ouvertes">Appareils</button>
        <button data-on-click="toggleUser(${u.id}, ${u.is_active})" class="action-btn ${u.is_active ? "btn-danger" : "btn-success"} text-xs">
          ${u.is_active ? "Désactiver" : "Activer"}
        </button>
@@ -559,6 +560,7 @@
                  <td>
                      <div class="flex gap-2 flex-wrap">
                          <button data-on-click="openStaffModal(${s.id})" class="action-btn text-xs" style="background:#f3f4f6;color:#374151">Modifier</button>
+                         <button data-on-click="showUserSessions(${Number(s.id)}, ${_btEscapeHtml(JSON.stringify(s.full_name || ""))})" class="action-btn text-xs" style="background:#f3f4f6;color:#374151" title="Sessions ouvertes">Appareils</button>
                          <button data-on-click="resetStaffPin(${Number(s.id)}, ${_btEscapeHtml(JSON.stringify(s.full_name || ""))}, ${_btEscapeHtml(JSON.stringify(s.phone_number || ""))})" class="action-btn text-xs" style="background:#fef3c7;color:#854d0e">Reset PIN</button>
                          ${s.is_2fa_enabled ? `<button data-on-click="resetStaff2fa(${Number(s.id)}, ${_btEscapeHtml(JSON.stringify(s.full_name || ""))})" class="action-btn text-xs" style="background:#ede9fe;color:#5b21b6" title="Téléphone perdu ou changé">Réinit. 2FA</button>` : ""}
                          ${s.staff_function === "commercial" ? `<button data-on-click="transferStaff(${Number(s.id)}, ${_btEscapeHtml(JSON.stringify(s.full_name || ""))})" class="action-btn text-xs" style="background:#e0f2fe;color:#075985">Transférer</button>` : ""}
@@ -701,6 +703,32 @@
      }
  }
  
+ // Appareils connectés d'un compte (incident : compte compromis, téléphone volé) — admin
+ async function showUserSessions(id, name) {
+     const ov = btModal('<h3>Appareils connectés — ' + _btEscapeHtml(name) + '</h3><div id="us-list" class="text-sm text-gray-500">Chargement…</div>' +
+         '<div class="bt-g2" style="margin-top:16px"><button type="button" class="bt-btn-outline" id="us-close">Fermer</button>' +
+         '<button type="button" class="bt-btn-primary" id="us-all" style="background:#b91c1c">Tout déconnecter</button></div>');
+     const box = ov.querySelector("#us-list");
+     ov.querySelector("#us-close").addEventListener("click", () => ov.remove());
+     async function load() {
+         try {
+             const list = await btApi.get(`/admin/users/${id}/sessions`);
+             box.innerHTML = btSessionsHtml(list);
+             box.querySelectorAll("[data-sid]").forEach((b) => b.addEventListener("click", async () => {
+                 b.disabled = true;
+                 try { await btApi.delete(`/admin/users/${id}/sessions/${encodeURIComponent(b.getAttribute("data-sid"))}`); btToast("Session fermée"); load(); }
+                 catch (e) { b.disabled = false; btToast(e.message || "Erreur", "error"); }
+             }));
+         } catch (e) { box.textContent = e.message || "Erreur"; }
+     }
+     ov.querySelector("#us-all").addEventListener("click", async () => {
+         if (!confirm(`Fermer toutes les sessions de ${name} ? Il/elle devra se reconnecter.`)) return;
+         try { const r = await btApi.post(`/admin/users/${id}/sessions/revoke-all`, {}); btToast(`${r.revoked || 0} session(s) fermée(s)`); load(); }
+         catch (e) { btToast(e.message || "Erreur", "error"); }
+     });
+     load();
+ }
+
  // Téléphone perdu / changé : 2FA remise à zéro, sessions fermées, réactivation à la prochaine connexion
  async function resetStaff2fa(id, name) {
      if (!confirm(`Réinitialiser la double authentification de ${name} ?\nSes sessions seront fermées ; elle la réactivera (nouveau QR code) à sa prochaine connexion.`)) return;
@@ -2092,7 +2120,7 @@ window.BT_ACTIONS_LAZY = Object.assign(window.BT_ACTIONS_LAZY || {}, {
   openRefundModal: () => openRefundModal, openSlideModal: () => openSlideModal,
   openStaffModal: () => openStaffModal, previewSlide: () => previewSlide,
   previewSlideById: () => previewSlideById, resetStaffPin: () => resetStaffPin, showTab: () => showTab,
-  resetStaff2fa: () => resetStaff2fa,
+  resetStaff2fa: () => resetStaff2fa, showUserSessions: () => showUserSessions,
   submitContract: () => submitContract, submitFbPackAction: () => submitFbPackAction,
   submitRefundPaid: () => submitRefundPaid, submitSlide: () => submitSlide, submitStaff: () => submitStaff,
   toggleSlide: () => toggleSlide, toggleStaff: () => toggleStaff, toggleUser: () => toggleUser,

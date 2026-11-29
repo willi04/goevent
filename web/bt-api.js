@@ -764,6 +764,7 @@ function btNavbar(activePage) {
             '<p class="text-[13px] text-neutral-500 mt-0.5 truncate">' + _btEscapeHtml(role + org) + "</p>" +
           "</div>" +
           '<a role="menuitem" href="' + btDashRoute(user && user.role) + '" class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-neutral-900 hover:bg-neutral-100">' + _btIcon("space_dashboard", 20, "#00502c") + "Mon espace</a>" +
+          '<button type="button" role="menuitem" data-on-click="btShowSecurity()" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-neutral-900 hover:bg-neutral-100 text-left">' + _btIcon("verified_user", 20, "#00502c") + "Sécurité du compte</button>" +
           '<a role="menuitem" href="centre_aide.html" class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-neutral-900 hover:bg-neutral-100">' + _btIcon("help", 20, "#00502c") + "Centre d'aide</a>" +
           '<div class="h-px bg-neutral-100 my-1.5 mx-1"></div>' +
           '<button type="button" role="menuitem" data-on-click="btAuth.logout()" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-red-700 hover:bg-red-50 text-left">' + _btIcon("logout", 20) + "Déconnexion</button>" +
@@ -1093,6 +1094,10 @@ function btMobileDrawerSections() {
     return '<a href="' + href + '"' + (extra || "") + ' class="flex items-center gap-3 px-2.5 py-2.5 rounded-xl text-sm font-bold text-gray-800 hover:bg-gray-50 transition-colors">' +
       _btIcon(icon, 20, color) + label + "</a>";
   };
+  var securityBlock = btAuth.isLogged()
+    ? '<button type="button" data-on-click="btShowSecurity()" class="mt-4 flex items-center justify-center gap-2 w-full h-11 rounded-full text-primary bg-emerald-50 font-extrabold text-sm active:scale-95 transition-all hover:bg-emerald-100">' +
+        _btIcon("verified_user", 20) + "Sécurité du compte</button>"
+    : "";
   var logoutBlock = btAuth.isLogged()
     ? '<button type="button" data-on-click="btAuth.logout()" class="mt-4 flex items-center justify-center gap-2 w-full h-11 rounded-full text-red-700 bg-red-50 font-extrabold text-sm active:scale-95 transition-all hover:bg-red-100">' +
         _btIcon("logout", 20) + "Déconnexion</button>"
@@ -1105,6 +1110,7 @@ function btMobileDrawerSections() {
           ' target="_blank" rel="noopener" data-cms-href="global.contact.whatsapp" data-cms-href-prefix="https://wa.me/"') +
       row("https://api.whatsapp.com/send?text=" + inviteText, "person_add", "#3f4943", "Inviter un ami", ' target="_blank" rel="noopener"') +
     "</div>" +
+    securityBlock +
     logoutBlock +
     '<div class="mt-4 pt-3 px-2.5 border-t border-gray-100">' +
       '<div class="flex flex-wrap gap-x-3.5 gap-y-1 text-xs font-bold">' +
@@ -1330,17 +1336,17 @@ function btShowSettings() {
   var orgExtra = isOrg
     ? '<div class="bt-field"><label class="bt-label">Nom de l\'organisation</label>' +
       '<input class="bt-input" id="s-org" value="' +
-      (user.org_name || "") +
+      _btEscapeHtml(user.org_name || "") +
       '" placeholder="Nom de votre organisation"></div>'
     : "";
   var ov = btModal(
     "<h3>Paramètres</h3>" +
       '<p class="text-xs font-bold uppercase tracking-widest text-outline mb-4">Profil</p>' +
       '<div class="bt-field"><label class="bt-label">Nom complet</label><input class="bt-input" id="s-name" value="' +
-      (user.name || "") +
+      _btEscapeHtml(user.name || "") +
       '"></div>' +
       '<div class="bt-field"><label class="bt-label">Email</label><input class="bt-input" id="s-email" type="email" value="' +
-      (user.email || "") +
+      _btEscapeHtml(user.email || "") +
       '" placeholder="votre@email.com"></div>' +
       orgExtra +
       '<button class="bt-btn-primary" id="s-save">Sauvegarder le profil</button>' +
@@ -1351,8 +1357,10 @@ function btShowSettings() {
       '<div class="bt-field"><label class="bt-label">Nouveau PIN</label><input class="bt-input" id="s-new" type="password" maxlength="6" placeholder="Nouveau"></div>' +
       '<div class="bt-field"><label class="bt-label">Confirmer</label><input class="bt-input" id="s-conf" type="password" maxlength="6" placeholder="Confirmer"></div>' +
       "</div>" +
-      '<button class="bt-btn-outline" id="s-pin">Modifier le PIN</button>',
+      '<button class="bt-btn-outline" id="s-pin">Modifier le PIN</button>' +
+      '<button class="bt-btn-outline" id="s-security" style="margin-top:10px">Double authentification et appareils connectés</button>',
   );
+  document.getElementById("s-security").addEventListener("click", function () { ov.remove(); btShowSecurity(); });
   document.getElementById("s-save").onclick = async function () {
     var btn = document.getElementById("s-save");
     btn.classList.add("bt-loading");
@@ -1459,6 +1467,7 @@ function btWireSidebar(role) {
       if (action === "tickets") btShowTickets();
       if (action === "favorites") btShowFavorites();
       if (action === "settings") btShowSettings();
+      if (action === "security") btShowSecurity();
       if (action === "feedback") btShowFeedback();
       if (action === "logout") btAuth.logout();
     });
@@ -1815,6 +1824,140 @@ function btMfaBanner(user) {
   b.querySelector("[data-mfa-later]").addEventListener("click", function () { b.remove(); });
 }
 
+// ── Sécurité du compte : double authentification + appareils connectés (lot 4) ──
+// Pour tous les rôles (menu du compte, paramètres des tableaux de bord, en-tête du back-office).
+function _btDevice(ua) {
+  ua = String(ua || "");
+  var os = /Android/i.test(ua) ? "Android" : /iPhone|iPad|iPod/i.test(ua) ? "iPhone / iPad"
+    : /Windows/i.test(ua) ? "Windows" : /Mac OS X|Macintosh/i.test(ua) ? "Mac" : /Linux/i.test(ua) ? "Linux" : "";
+  var br = /Edg\//.test(ua) ? "Edge" : /OPR\/|Opera/.test(ua) ? "Opera" : /SamsungBrowser/.test(ua) ? "Samsung Internet"
+    : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
+  var mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  return { label: [br, os].filter(Boolean).join(" sur ") || "Appareil inconnu", icon: mobile ? "smartphone" : "computer" };
+}
+function _btAgo(iso) {
+  if (!iso) return "";
+  var s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 90) return "actif à l'instant";
+  if (s < 3600) return "actif il y a " + Math.round(s / 60) + " min";
+  if (s < 86400) return "actif il y a " + Math.round(s / 3600) + " h";
+  return "actif le " + new Date(iso).toLocaleDateString("fr-FR");
+}
+// Liste de sessions → HTML (boutons câblés par l'appelant via data-sid)
+function btSessionsHtml(list) {
+  if (!list || !list.length) return '<p style="color:#6f7a70;font-size:.88rem">Aucune session ouverte.</p>';
+  return list.map(function (x) {
+    var d = _btDevice(x.user_agent);
+    return '<div style="display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid #f0f0f0">' +
+      _btIcon(d.icon, 22, "#00502c") +
+      '<div style="flex:1;min-width:0"><p style="margin:0;font-weight:800;font-size:.9rem;color:#1a1c1c">' + _btEscapeHtml(d.label) +
+      (x.current ? ' <span style="background:#9df6b9;color:#00210f;border-radius:9999px;padding:2px 8px;font-size:.7rem;margin-left:4px">Cet appareil</span>' : "") +
+      (x.two_factor ? ' <span style="background:#ede9fe;color:#5b21b6;border-radius:9999px;padding:2px 8px;font-size:.7rem;margin-left:4px">avec code</span>' : "") +
+      '</p><p style="margin:2px 0 0;font-size:.78rem;color:#6f7a70">' + _btEscapeHtml(_btAgo(x.last_used_at)) +
+      (x.ip ? " · IP " + _btEscapeHtml(x.ip) : "") + " · ouverte le " + _btEscapeHtml(x.created_at ? new Date(x.created_at).toLocaleDateString("fr-FR") : "—") + "</p></div>" +
+      '<button type="button" data-sid="' + _btEscapeHtml(x.id) + '" style="background:#fef2f2;color:#b91c1c;border:none;border-radius:9999px;padding:8px 12px;font-weight:800;font-size:.78rem;cursor:pointer;white-space:nowrap">' +
+      (x.current ? "Me déconnecter" : "Déconnecter") + "</button></div>";
+  }).join("");
+}
+
+// Petite fenêtre « code de l'application » (désactivation, nouveaux codes de secours)
+function _btAskCode(title, text, allowRecovery) {
+  return new Promise(function (resolve, reject) {
+    var ov = _btMfaDialog("<h3>" + _btEscapeHtml(title) + "</h3>" +
+      '<p style="color:#3f4941;font-size:.9rem;line-height:1.5;margin-bottom:16px">' + _btEscapeHtml(text) + "</p>" + _btMfaCodeField +
+      '<div class="bt-g2"><button type="button" class="bt-btn-outline" data-mfa-cancel>Annuler</button>' +
+      '<button type="button" class="bt-btn-primary" data-mfa-ok>Valider</button></div>');
+    var input = ov.querySelector("#bt-mfa-code");
+    input.focus();
+    function ok() {
+      var c = input.value.trim();
+      if (!/^\d{6}$/.test(c) && !(allowRecovery && /^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$/.test(c))) {
+        _btMfaErr(ov, "Saisissez les 6 chiffres affichés par l'application."); return;
+      }
+      ov.remove(); resolve(c);
+    }
+    ov.querySelector("[data-mfa-ok]").addEventListener("click", ok);
+    input.addEventListener("keydown", function (ev) { if (ev.key === "Enter") ok(); });
+    ov.querySelector("[data-mfa-cancel]").addEventListener("click", function () { ov.remove(); reject(new Error("annulé")); });
+  });
+}
+
+function btShowSecurity() {
+  var ov = _btMfaDialog('<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
+    '<h3 style="margin:0">Sécurité du compte</h3><button type="button" data-sec-close aria-label="Fermer" style="background:none;border:none;font-size:1.4rem;cursor:pointer;color:#6f7a70">×</button></div>' +
+    '<p class="bt-label" style="margin-top:18px">Double authentification</p><div data-sec-2fa style="margin-bottom:22px;color:#6f7a70;font-size:.88rem">Chargement…</div>' +
+    '<p class="bt-label">Appareils connectés</p><div data-sec-dev style="color:#6f7a70;font-size:.88rem">Chargement…</div>' +
+    '<button type="button" data-sec-others class="bt-btn-outline" style="margin-top:14px">Déconnecter tous les autres appareils</button>');
+  ov.querySelector("[data-sec-close]").addEventListener("click", function () { ov.remove(); });
+  ov.addEventListener("click", function (e) { if (e.target === ov) ov.remove(); });
+
+  function show2fa(me) {
+    var tf = me.two_factor || {}, box = ov.querySelector("[data-sec-2fa]"), team = me.role === "admin" || me.role === "staff";
+    var html;
+    if (tf.enabled) {
+      html = '<p style="margin:0 0 10px;color:#1a1c1c"><b style="color:#00502c">Activée.</b> Un code de votre application est demandé à chaque connexion. ' +
+        "Codes de secours restants : <b>" + Number(tf.recovery_left || 0) + "</b>.</p>" +
+        '<div class="bt-g2"><button type="button" class="bt-btn-outline" data-sec-codes>Nouveaux codes de secours</button>' +
+        (team ? '<span style="align-self:center;font-size:.78rem;color:#6f7a70">Obligatoire pour l\'équipe</span>'
+              : '<button type="button" class="bt-btn-outline" data-sec-off style="color:#b91c1c">Désactiver</button>') + "</div>";
+    } else {
+      html = '<p style="margin:0 0 10px;color:#1a1c1c">' + (tf.required ? "<b>Obligatoire</b> pour votre compte." :
+        tf.deadline ? "<b>Obligatoire à partir du " + _btEscapeHtml(tf.deadline.split("-").reverse().join("/")) + ".</b>" :
+        "Recommandée : protège votre compte même si votre PIN est découvert" + (me.role === "organizer" || me.role === "organisation" ? " (et vos retraits)" : "") + ".") +
+        " Un code de votre téléphone sera demandé à chaque connexion.</p>" +
+        '<button type="button" class="bt-btn-primary" data-sec-on>Activer la double authentification</button>';
+    }
+    box.innerHTML = html;
+    var on = box.querySelector("[data-sec-on]"), off = box.querySelector("[data-sec-off]"), codes = box.querySelector("[data-sec-codes]");
+    if (on) on.addEventListener("click", function () {
+      ov.remove();
+      btMfaActivate().then(function () { btShowSecurity(); }).catch(function () {});
+    });
+    if (off) off.addEventListener("click", function () {
+      _btAskCode("Désactiver la double authentification", "Saisissez un code de votre application (ou un code de secours) pour confirmer.", true)
+        .then(function (c) { return btApi.post("/auth/2fa/disable", { code: c }); })
+        .then(function () { btToast("Double authentification désactivée."); load(); })
+        .catch(function (e) { if (e && e.message !== "annulé") btToast(e.message || "Erreur", "error"); });
+    });
+    if (codes) codes.addEventListener("click", function () {
+      _btAskCode("Nouveaux codes de secours", "Les anciens codes ne fonctionneront plus. Saisissez un code de votre application pour confirmer.", false)
+        .then(function (c) { return btApi.post("/auth/2fa/recovery-codes", { code: c }); })
+        .then(function (out) {
+          var o2 = _btMfaDialog("");
+          _btMfaRecovery(o2, out.recovery_codes || [], function () { load(); });
+        })
+        .catch(function (e) { if (e && e.message !== "annulé") btToast(e.message || "Erreur", "error"); });
+    });
+  }
+
+  function showDevices(list) {
+    var box = ov.querySelector("[data-sec-dev]");
+    box.innerHTML = btSessionsHtml(list);
+    ov.querySelector("[data-sec-others]").style.display = list.filter(function (x) { return !x.current; }).length ? "" : "none";
+    box.querySelectorAll("[data-sid]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var cur = list.some(function (x) { return x.id === b.getAttribute("data-sid") && x.current; });
+        b.disabled = true;
+        btApi.delete("/auth/sessions/" + encodeURIComponent(b.getAttribute("data-sid")))
+          .then(function () { if (cur) { btAuth.logout(); return; } btToast("Appareil déconnecté."); load(); })
+          .catch(function (e) { b.disabled = false; btToast(e.message || "Erreur", "error"); });
+      });
+    });
+  }
+
+  function load() {
+    btApi.get("/auth/me").then(show2fa).catch(function () { ov.querySelector("[data-sec-2fa]").textContent = "Indisponible."; });
+    btApi.get("/auth/sessions").then(showDevices).catch(function () { ov.querySelector("[data-sec-dev]").textContent = "Indisponible."; });
+  }
+  ov.querySelector("[data-sec-others]").addEventListener("click", function () {
+    var btn = this; btn.disabled = true;
+    btApi.post("/auth/sessions/revoke-others", {})
+      .then(function (r) { btToast((r.revoked || 0) + " appareil(s) déconnecté(s)."); btn.disabled = false; load(); })
+      .catch(function (e) { btn.disabled = false; btToast(e.message || "Erreur", "error"); });
+  });
+  load();
+}
+
 // Actions data-on-* des gabarits de ce fichier. btAuth : seulement logout (pas tout l'objet).
 btActions({
   btAuth: { logout: function () { return btAuth.logout(); } },
@@ -1823,6 +1966,7 @@ btActions({
   btShowFavorites: btShowFavorites,
   btShowSettings: btShowSettings,
   btShowFeedback: btShowFeedback,
+  btShowSecurity: btShowSecurity,
 });
 btActionsLazy({
   btSetStar: function () { return window.btSetStar; },

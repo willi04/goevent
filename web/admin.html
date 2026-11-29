@@ -7,8 +7,8 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
     <title>Console Admin | GoEvent</title>
-    <link rel="stylesheet" href="/css/fonts.css?v=20261129" />
-    <script src="bt-api.js?v=2026112911"></script>
+    <link rel="stylesheet" href="/css/fonts.css?v=2026112912" />
+    <script src="bt-api.js?v=2026112912"></script>
     <style>
       body {
         font-family: "Manrope", sans-serif;
@@ -207,7 +207,7 @@
     </style>
     <script src="auth-guard.js?v=2026112903"></script>
     <script src="/js/admin-1.js?v=2026112907"></script>
-    <link rel="stylesheet" href="/css/tw-app.css?v=20261129" />
+    <link rel="stylesheet" href="/css/tw-app.css?v=2026112912" />
   </head>
   <body class="min-h-screen">
     <!-- Header -->
@@ -241,6 +241,14 @@
           id="admin-name"
           class="text-sm font-bold text-gray-500 hidden md:block"
         ></span>
+        <button
+          data-on-click="btShowSecurity()"
+          title="Sécurité du compte"
+          aria-label="Sécurité du compte"
+          class="w-10 h-10 rounded-xl bg-gray-50 flex items-center justify-center text-gray-400 hover:text-green-700 transition-all border border-gray-100"
+        >
+          <span class="material-symbols-outlined text-xl">verified_user</span>
+        </button>
         <button
           data-on-click="btAuth.logout()"
           class="w-10 h-10 rounded-xl bg-gray-50 flex items-center justify-center text-gray-400 hover:text-red-500 transition-all border border-gray-100"
@@ -1400,7 +1408,7 @@
       }
     </style>
 
-    <script src="/js/admin-2.js?v=2026112911"></script>
+    <script src="/js/admin-2.js?v=2026112912"></script>
       <!-- Back-office « Contenu du site » (textes, images, FAQ, pages légales) -->
     <script src="admin-cms.js"></script>
     <script src="admin-invitations.js?v=20261129"></script>

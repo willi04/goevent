@@ -259,7 +259,8 @@ def session_out(s: AuthSession, current_sid: Optional[str] = None) -> dict:
     iso = lambda d: d.isoformat() + "Z" if d else None  # noqa: E731
     return {"id": s.id, "created_at": iso(s.created_at), "last_used_at": iso(s.last_used_at),
             "expires_at": iso(min(s.idle_expires_at, s.absolute_expires_at)), "ip": s.ip,
-            "user_agent": s.user_agent, "mode": s.mode, "current": s.id == current_sid}
+            "user_agent": s.user_agent, "mode": s.mode, "current": s.id == current_sid,
+            "two_factor": s.amr == "pin+otp"}
 
 
 # ── jeton d'accès ───────────────────────────────────────────────────────

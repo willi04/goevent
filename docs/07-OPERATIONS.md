@@ -644,6 +644,18 @@ Redéployer. Si l'erreur est autre (SQL invalide), corriger la migration
 dans `core/migrations.py` : ne jamais modifier une entrée déjà déployée,
 ajouter une nouvelle entrée corrective en fin de liste.
 
+### Compte compromis (PIN divulgué, téléphone volé, connexion inconnue)
+
+1. Back-office → Utilisateurs (ou Équipe) → *Appareils* sur la ligne du compte →
+   *Tout déconnecter* (journal : `sessions_revoked_by_admin`).
+2. Staff : *Reset PIN* (PIN provisoire remis en personne) et, si le téléphone
+   est en cause, *Réinit. 2FA*. Fan / organisateur : l'inviter à changer son PIN
+   (« PIN oublié ») et à activer la double authentification (Sécurité du compte).
+3. Organisateur : vérifier `payout_phone_changed` et les retraits `en_attente`
+   avant toute validation.
+L'utilisateur peut lui-même fermer un appareil ou tous les autres depuis
+« Sécurité du compte » (`session_revoked`, `sessions_revoked`).
+
 ### Double authentification perdue (téléphone perdu, codes de secours épuisés)
 
 - **Staff** : back-office → onglet Équipe → *Réinit. 2FA* sur la ligne de

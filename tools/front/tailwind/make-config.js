@@ -4,6 +4,8 @@ const theme = require("./theme");
 
 const WEB = path.resolve(__dirname, "../../../web");
 const html = (names) => names.map((n) => path.join(WEB, n + ".html"));
+// Scripts extraits des pages (lot 7, CSP sans script en ligne) : web/js/<page>-<n>.js
+const pageJs = (names) => names.map((n) => path.join(WEB, "js", n + "-[0-9]*.js"));
 // Composants partagés générés en JS : leurs classes doivent être compilées pour toutes les pages.
 const SHARED = ["bt-api.js", "cms.js", "pwa.js"].map((f) => path.join(WEB, f));
 
@@ -17,7 +19,7 @@ const DB_CLASSES = ("bg-emerald-50 bg-neutral-50 border border-collapse border-e
 module.exports = function makeConfig(group) {
   const site = group === "site" || group === "site-r";
   const cfg = {
-    content: html(pages[group]).concat(SHARED),
+    content: html(pages[group]).concat(pageJs(pages[group]), SHARED),
     safelist: site ? DB_CLASSES : [],
     theme: { extend: {} },
     plugins: [],

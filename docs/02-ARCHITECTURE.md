@@ -178,7 +178,10 @@ par Vercel. Politique : scripts, styles, polices et appels réseau uniquement
 depuis le site, l'API et l'ingestion Sentry ; images `https:` (images externes
 des annonces et événements) ; aucun cadre, ni dans un sens ni dans l'autre.
 `'unsafe-inline'` reste autorisé tant que les scripts et gestionnaires `on*=`
-inline n'ont pas été sortis des pages (lot 7).
+inline n'ont pas été sortis de toutes les pages : back-office fait (lot 7a,
+actions `data-on-*` interprétées par `bt-api.js`, docs/05 « Actions
+déclaratives »), autres pages au lot 7b, qui retire `'unsafe-inline'` de
+`script-src`.
 
 ## Flux de données principaux
 

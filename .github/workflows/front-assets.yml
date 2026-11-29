@@ -1,4 +1,4 @@
-name: Front — CSS compilé, Sentry et icônes à jour
+name: Front — CSS compilé, Sentry, icônes et actions data-on-* à jour
 
 # Le site n'a pas de build sur Vercel : web/css/tw-*.css et la police d'icônes sont commités.
 # Ce contrôle échoue si une classe Tailwind ou une icône a été ajoutée sans régénération
@@ -26,3 +26,5 @@ jobs:
           python-version: "3.11"
       - name: Icônes présentes dans la police
         run: pip install fonttools==4.* brotli && python tools/front/icons.py check
+      - name: Pas de script ni de gestionnaire en ligne (actions data-on-* enregistrées)
+        run: python tools/front/actions.py check

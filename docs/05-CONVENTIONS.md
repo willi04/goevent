@@ -404,6 +404,39 @@ dans **toutes** les pages (simulateur compris) et dans `APP_SHELL` de `web/sw.js
 service worker (stale-while-revalidate) sert l'ancien `bt-api.js` à une page
 neuve au premier chargement après déploiement.
 
+### Actions déclaratives (pas de JavaScript en ligne)
+
+Objectif : CSP `script-src 'self'` sans `'unsafe-inline'`. Pages converties
+(lot 7a : `admin.html`, `admin-login.html` ; lot 7b : toutes) :
+
+- **Aucun `<script>` sans `src`** (sauf blocs de données `application/json`,
+  `application/ld+json`). Le code d'une page vit dans `web/js/<page>-<n>.js`,
+  chargé à la même place que l'ancien bloc, avec le `?v=` des scripts de la page.
+- **Aucun `onclick=`, `onchange=`, `onerror=`…**, ni dans le HTML ni dans un
+  gabarit écrit en chaîne JS, ni d'URL `javascript:`. À la place :
+  `<button data-on-click="showTab('finance')">`. Événements : `click`,
+  `change`, `input`, `submit`, `error`, `load`.
+- Valeur = appels séparés par `;` vers des fonctions **enregistrées**, avec des
+  arguments **littéraux** seulement : `'chaîne'`, `"chaîne"`, nombre, `true`,
+  `false`, `null`, `this`, `event`, `this.value`, `this.checked` ; plus
+  `return false`. Rien n'est évalué : pas d'expression, pas d'objet, pas de
+  `window.location=` (utiliser `go('page.html?id=3')`, chemin du site seulement),
+  pas de `event.stopPropagation()` (utiliser `stop(event)`). Un objet à
+  transmettre se passe par son id (`previewSlideById(${Number(s.id)})`).
+- Enregistrement, en fin de script de page (résolu au clic, ordre de chargement
+  indifférent) :
+  `window.BT_ACTIONS_LAZY = Object.assign(window.BT_ACTIONS_LAZY || {}, { showTab: () => showTab });`
+  Dans `bt-api.js` : `btActions({...})` / `btActionsLazy({...})`. Un objet
+  enregistré n'expose que ses propriétés propres (`btAuth` : `logout` seulement).
+- `data-on-error` / `data-on-load` (automatiques, sans geste de l'utilisateur) :
+  actions de repli d'affichage seulement (`imgHide`, `imgSrc`, `imgOmLogo`,
+  `digitsOnly` ; nouvelles : `window.BT_AUTO_ACTIONS_LAZY`), jamais une action métier.
+- Les arguments interpolés dans un gabarit restent échappés (`_btEscapeHtml`,
+  `Number()`) : l'interpréteur limite ce qu'un HTML injecté peut appeler, il
+  n'excuse pas l'injection.
+- Contrôle : `python tools/front/actions.py check` (CI) ; une page convertie
+  s'ajoute à `PAGES` dans ce fichier.
+
 ### Garde d'authentification
 
 Les fonctions `requireAuth([roles])` et `requireGuest()` doivent
@@ -412,7 +445,7 @@ Les fonctions `requireAuth([roles])` et `requireGuest()` doivent
 que `bt-api.js` soit chargé (race condition réseau), et
 `requireAuth` peut être `undefined`.
 
-Pattern correct :
+Pattern correct (page convertie : même code dans `web/js/<page>-1.js`) :
 
 ```html
 <script>

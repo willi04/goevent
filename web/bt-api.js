@@ -49,6 +49,169 @@ const SENTRY_ENV_FE = /^(www\.)?goevent\.africa$/.test(window.location.hostname)
   document.head.appendChild(script);
 })();
 
+// ── Actions déclaratives (CSP sans 'unsafe-inline') ───────────
+// Plus de onclick="…" : <button data-on-click="showTab('finance')">. Valeur = suite d'appels
+// séparés par « ; », chacun vers une fonction ENREGISTRÉE (window.BT_ACTIONS), avec des arguments
+// littéraux seulement : 'chaîne', "chaîne", nombre, true, false, null, this, event, this.value,
+// this.checked ; « return false » annule l'action par défaut. Rien n'est évalué : une fonction
+// non enregistrée est refusée (console.error), donc du HTML injecté ne peut appeler qu'une action
+// déjà prévue, et seulement sur un clic de l'utilisateur.
+// Événements automatiques (data-on-error, data-on-load) : seulement les actions de BT_AUTO_ACTIONS
+// (repli d'image, ajustement d'affichage), jamais une action métier.
+// Enregistrer : btActions({ showTab: showTab }) ; si la fonction est déclarée plus loin ou dans un
+// script chargé après : btActionsLazy({ showTab: () => showTab }) (résolue au moment du clic).
+// Les scripts de page, chargés avant OU après bt-api.js, utilisent la forme sans dépendance :
+//   window.BT_ACTIONS_LAZY = Object.assign(window.BT_ACTIONS_LAZY || {}, { showTab: () => showTab });
+//   (window.BT_AUTO_ACTIONS_LAZY pour les actions automatiques error/load.)
+window.BT_ACTIONS = window.BT_ACTIONS || {};
+window.BT_AUTO_ACTIONS = window.BT_AUTO_ACTIONS || {};
+function btActions(map, auto) {
+  Object.keys(map).forEach(function (k) { (auto ? window.BT_AUTO_ACTIONS : window.BT_ACTIONS)[k] = map[k]; });
+}
+function btActionsLazy(map, auto) {
+  Object.keys(map).forEach(function (k) { (auto ? window.BT_AUTO_ACTIONS : window.BT_ACTIONS)[k] = { get: map[k] }; });
+}
+var _btActCache = {};
+function _btParseActions(src) {
+  if (_btActCache[src]) return _btActCache[src];
+  var i = 0, n = src.length, out = [];
+  function ws() { while (i < n && /\s/.test(src[i])) i++; }
+  function fail(msg) { throw new Error("data-on : " + msg + " dans « " + src + " »"); }
+  function ident() {
+    var m = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*/.exec(src.slice(i));
+    if (!m) fail("nom attendu");
+    i += m[0].length;
+    return m[0];
+  }
+  function str(q) {
+    var v = ""; i++;
+    while (i < n && src[i] !== q) {
+      if (src[i] === "\\") {
+        var c = src[++i];
+        if (c === "u") { v += String.fromCharCode(parseInt(src.substr(i + 1, 4), 16)); i += 5; continue; }
+        v += ({ n: "\n", t: "\t", r: "\r" })[c] || c; i++; continue;
+      }
+      v += src[i++];
+    }
+    if (src[i] !== q) fail("chaîne non fermée");
+    i++;
+    return { v: v };
+  }
+  function arg() {
+    ws();
+    var c = src[i];
+    if (c === "'" || c === '"') return str(c);
+    var m = /^-?\d+(?:\.\d+)?/.exec(src.slice(i));
+    if (m) { i += m[0].length; return { v: Number(m[0]) }; }
+    var id = ident();
+    var lit = { "true": { v: true }, "false": { v: false }, "null": { v: null }, "this": { t: "this" }, "event": { t: "event" },
+                "this.value": { t: "value" }, "this.checked": { t: "checked" } }[id];
+    if (!lit) fail("argument non littéral « " + id + " »");
+    return lit;
+  }
+  while (true) {
+    ws();
+    if (i >= n) break;
+    var name = ident();
+    ws();
+    if (name === "return") { var f = ident(); if (f !== "false") fail("seul « return false » est permis"); out.push({ ret: false }); }
+    else {
+      if (src[i] !== "(") fail("« ( » attendu après " + name);
+      i++; ws();
+      var args = [];
+      if (src[i] !== ")") { while (true) { args.push(arg()); ws(); if (src[i] === ",") { i++; continue; } break; } }
+      ws();
+      if (src[i] !== ")") fail("« ) » attendue");
+      i++;
+      out.push({ fn: name, args: args });
+    }
+    ws();
+    if (src[i] === ";") i++;
+    else if (i < n) fail("« ; » attendu");
+  }
+  return (_btActCache[src] = out);
+}
+function _btResolveAction(name, auto) {
+  var parts = name.split("."), reg = auto ? window.BT_AUTO_ACTIONS : window.BT_ACTIONS;
+  if (window.BT_ACTIONS_LAZY) { btActionsLazy(window.BT_ACTIONS_LAZY); window.BT_ACTIONS_LAZY = null; }
+  if (window.BT_AUTO_ACTIONS_LAZY) { btActionsLazy(window.BT_AUTO_ACTIONS_LAZY, true); window.BT_AUTO_ACTIONS_LAZY = null; }
+  if (!Object.prototype.hasOwnProperty.call(reg, parts[0])) return null;
+  var ctx = null, cur = reg[parts[0]];
+  if (cur && typeof cur === "object" && typeof cur.get === "function") cur = cur.get();
+  // btAuth.logout : propriétés propres seulement (ni prototype, ni constructor → Function)
+  for (var k = 1; k < parts.length; k++) {
+    if (cur == null || typeof cur !== "object" || !Object.prototype.hasOwnProperty.call(cur, parts[k])) return null;
+    ctx = cur; cur = cur[parts[k]];
+  }
+  return typeof cur === "function" ? { fn: cur, ctx: ctx } : null;
+}
+function _btRunActions(el, ev, type) {
+  var src = el.getAttribute("data-on-" + type);
+  if (src == null) return;
+  var auto = type === "error" || type === "load";
+  var steps;
+  try { steps = _btParseActions(src); } catch (e) { console.error(e.message); return; }
+  for (var s = 0; s < steps.length; s++) {
+    var st = steps[s];
+    if (st.ret === false) { ev.preventDefault(); continue; }
+    var r = _btResolveAction(st.fn, auto);
+    if (!r) { console.error("data-on-" + type + " : action non enregistrée « " + st.fn + " »"); return; }
+    var args = st.args.map(function (a) {
+      return a.t === "this" ? el : a.t === "event" ? ev : a.t === "value" ? el.value : a.t === "checked" ? el.checked : a.v;
+    });
+    var res = r.fn.apply(r.ctx, args);
+    if (res === false) ev.preventDefault();
+  }
+}
+(function () {
+  ["click", "change", "input", "submit"].forEach(function (type) {
+    document.addEventListener(type, function (ev) {
+      // Comme les gestionnaires en ligne : du plus profond au plus haut, arrêt si stopPropagation
+      var el = ev.target && ev.target.closest ? ev.target : ev.target && ev.target.parentElement;
+      while (el && el !== document) {
+        if (el.hasAttribute && el.hasAttribute("data-on-" + type)) {
+          _btRunActions(el, ev, type);
+          if (ev.cancelBubble) break;
+        }
+        el = el.parentElement;
+      }
+    });
+  });
+  // error / load ne remontent pas : capture sur le document
+  ["error", "load"].forEach(function (type) {
+    document.addEventListener(type, function (ev) {
+      var el = ev.target;
+      if (el && el.hasAttribute && el.hasAttribute("data-on-" + type)) _btRunActions(el, ev, type);
+    }, true);
+  });
+  // Images déjà en échec avant le chargement de ce script
+  function sweep() {
+    document.querySelectorAll("img[data-on-error]").forEach(function (img) {
+      if (img.complete && img.naturalWidth === 0 && img.getAttribute("src")) _btRunActions(img, new Event("error"), "error");
+    });
+    document.querySelectorAll("img[data-on-load]").forEach(function (img) {
+      if (img.complete && img.naturalWidth > 0) _btRunActions(img, new Event("load"), "load");
+    });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", sweep); else sweep();
+})();
+
+// Actions communes. go/stop : clic seulement ; img*/digitsOnly : sûres aussi en automatique.
+var _btOmLogo = '<div class="w-14 h-14 bg-om-primary rounded-2xl flex items-center justify-center shadow-sm">' +
+  '<span class="material-symbols-outlined text-white text-3xl" style="font-variation-settings: \'FILL\' 1">payments</span></div>';
+var BT_SAFE_ACTIONS = {
+  imgHide: function (img) { img.style.display = "none"; },
+  imgSrc: function (img, url) { img.removeAttribute("data-on-error"); img.src = url; },
+  imgOmLogo: function (img) { img.outerHTML = _btOmLogo; },
+  digitsOnly: function (input) { input.value = input.value.replace(/[^0-9]/g, ""); },
+};
+btActions(BT_SAFE_ACTIONS, true);
+btActions(Object.assign({
+  // Chemin relatif au site seulement : ni schéma (« : » exclu) ni « // » (URL vers un autre hôte)
+  go: function (url) { url = String(url); if (/^[a-z0-9_\-./?=&%#]*$/i.test(url) && !/^\/\//.test(url)) window.location.href = url; },
+  stop: function (ev) { ev.stopPropagation(); },
+}, BT_SAFE_ACTIONS));
+
 // ── Auth ──────────────────────────────────────────────────────
 // Deux modes pendant la transition (docs/02, flux 1) :
 //  « cookie » : le jeton de renouvellement est un cookie HttpOnly posé par l'API (illisible
@@ -583,7 +746,7 @@ function btNavbar(activePage) {
     var org = user && user.role === "organizer" && user.org_name ? " · " + user.org_name : "";
     right =
       '<div class="relative" id="bt-account">' +
-        '<button type="button" id="bt-account-btn" onclick="btToggleAccountMenu(event)" aria-haspopup="menu" aria-expanded="false" aria-controls="bt-account-menu" ' +
+        '<button type="button" id="bt-account-btn" data-on-click="btToggleAccountMenu(event)" aria-haspopup="menu" aria-expanded="false" aria-controls="bt-account-menu" ' +
           'class="flex items-center gap-2.5 pl-1.5 pr-2 lg:pr-3 py-1.5 rounded-full border border-neutral-200 bg-white hover:border-emerald-700/40 transition-colors">' +
           '<span class="w-9 h-9 rounded-full bg-primary text-white flex items-center justify-center font-extrabold text-sm">' + _btEscapeHtml(btInitials(name)) + "</span>" +
           '<span class="hidden lg:inline font-bold text-sm text-neutral-900 max-w-[160px] truncate">' + _btEscapeHtml(_btShortName(name)) + "</span>" +
@@ -597,7 +760,7 @@ function btNavbar(activePage) {
           '<a role="menuitem" href="' + btDashRoute(user && user.role) + '" class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-neutral-900 hover:bg-neutral-100">' + _btIcon("space_dashboard", 20, "#00502c") + "Mon espace</a>" +
           '<a role="menuitem" href="centre_aide.html" class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-neutral-900 hover:bg-neutral-100">' + _btIcon("help", 20, "#00502c") + "Centre d'aide</a>" +
           '<div class="h-px bg-neutral-100 my-1.5 mx-1"></div>' +
-          '<button type="button" role="menuitem" onclick="btAuth.logout()" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-red-700 hover:bg-red-50 text-left">' + _btIcon("logout", 20) + "Déconnexion</button>" +
+          '<button type="button" role="menuitem" data-on-click="btAuth.logout()" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-red-700 hover:bg-red-50 text-left">' + _btIcon("logout", 20) + "Déconnexion</button>" +
         "</div>" +
       "</div>";
   } else {
@@ -755,14 +918,15 @@ function btEventCard(e) {
   
   // Si c'est passé OU complet, on bloque le bouton
   var disabledBtn = isPast || sold; 
+  var id = Number(e.id) || 0, title = _btEscapeHtml(e.title);
 
   return (
     '<div class="bg-surface-container-lowest rounded-xl overflow-hidden group transition-shadow flex flex-col ' + 
     (isPast ? 'opacity-75 grayscale-[30%]' : 'hover:shadow-xl cursor-pointer') + '" ' +
-    (disabledBtn ? '' : 'onclick="window.location=\'event_detail.html?id=' + e.id + '\'"') +
+    (disabledBtn ? '' : 'data-on-click="go(\'event_detail.html?id=' + id + '\')"') +
     '>' +
     '<div class="relative h-64">' +
-    (e.cover_image_url ? '<img class="w-full h-full object-cover ' + (disabledBtn ? '' : 'group-hover:scale-105') + ' transition-transform duration-500" src="' + e.cover_image_url + '" alt="' + e.title + '" onerror="this.style.display=\'none\'">' : "") +
+    (e.cover_image_url ? '<img class="w-full h-full object-cover ' + (disabledBtn ? '' : 'group-hover:scale-105') + ' transition-transform duration-500" src="' + _btEscapeHtml(e.cover_image_url) + '" alt="' + title + '" data-on-error="imgHide(this)">' : "") +
     '<div class="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>' +
     '<div class="absolute top-4 right-4 bg-secondary-container text-on-secondary-container px-4 py-2 rounded-lg font-black font-headline shadow-lg text-sm">' +
     btPrice(e.price) +
@@ -773,9 +937,9 @@ function btEventCard(e) {
     '<span class="material-symbols-outlined text-sm">calendar_today</span>' +
     "<span>" + dateStr + "</span>" +
     "</div>" +
-    '<h3 class="text-xl font-bold font-headline mb-2 text-on-surface">' + e.title + "</h3>" +
+    '<h3 class="text-xl font-bold font-headline mb-2 text-on-surface">' + title + "</h3>" +
     '<p class="text-on-surface-variant text-sm mb-6 flex items-center gap-1">' +
-    '<span class="material-symbols-outlined text-sm">person</span>' + (e.organizer || "Organisateur") +
+    '<span class="material-symbols-outlined text-sm">person</span>' + _btEscapeHtml(e.organizer || "Organisateur") +
     "</p>" +
     '<div class="mt-auto">' +
     '<div class="mb-4">' +
@@ -789,7 +953,7 @@ function btEventCard(e) {
     "</div>" +
     (disabledBtn
       ? '<button disabled class="w-full bg-surface-container text-outline py-4 rounded-xl font-bold flex items-center justify-center gap-2 cursor-not-allowed"><span class="material-symbols-outlined">' + btnIcon + '</span> ' + btnLabel + '</button>'
-      : "<button onclick=\"event.stopPropagation();window.location='event_detail.html?id=" + e.id + '\'" class="w-full bg-gradient-to-r from-primary to-primary-container text-white py-4 rounded-xl font-bold flex items-center justify-center gap-2 hover:opacity-90 active:scale-95 transition-all shadow-md shadow-primary/10">' +
+      : "<button data-on-click=\"stop(event); go('event_detail.html?id=" + id + '\')" class="w-full bg-gradient-to-r from-primary to-primary-container text-white py-4 rounded-xl font-bold flex items-center justify-center gap-2 hover:opacity-90 active:scale-95 transition-all shadow-md shadow-primary/10">' +
         '<span class="material-symbols-outlined">' + btnIcon + "</span> " + btnLabel + "</button>") +
     "</div>" +
     "</div>" +
@@ -835,7 +999,7 @@ function btMobileBottomNav(activePage) {
 // Visiteur : logo + accroche. Connecté : carte verte (initiales, nom, rôle) → espace.
 function btMobileDrawerHeader() {
   var closeBtn =
-    '<button type="button" onclick="toggleMobileMenu()" aria-label="Fermer le menu" class="w-11 h-11 shrink-0 rounded-full bg-gray-100 text-gray-700 flex items-center justify-center hover:bg-gray-200 transition-colors">' +
+    '<button type="button" data-on-click="toggleMobileMenu()" aria-label="Fermer le menu" class="w-11 h-11 shrink-0 rounded-full bg-gray-100 text-gray-700 flex items-center justify-center hover:bg-gray-200 transition-colors">' +
       _btIcon("close", 22) +
     "</button>";
 
@@ -924,7 +1088,7 @@ function btMobileDrawerSections() {
       _btIcon(icon, 20, color) + label + "</a>";
   };
   var logoutBlock = btAuth.isLogged()
-    ? '<button type="button" onclick="btAuth.logout()" class="mt-4 flex items-center justify-center gap-2 w-full h-11 rounded-full text-red-700 bg-red-50 font-extrabold text-sm active:scale-95 transition-all hover:bg-red-100">' +
+    ? '<button type="button" data-on-click="btAuth.logout()" class="mt-4 flex items-center justify-center gap-2 w-full h-11 rounded-full text-red-700 bg-red-50 font-extrabold text-sm active:scale-95 transition-all hover:bg-red-100">' +
         _btIcon("logout", 20) + "Déconnexion</button>"
     : "";
   return (
@@ -1128,17 +1292,17 @@ async function btShowFavorites() {
     list.innerHTML = events
       .map(function (e) {
         return (
-          "<div onclick=\"window.location='event_detail.html?id=" +
-          e.id +
-          '\'" class="flex items-center gap-4 border border-outline-variant/30 rounded-xl p-4 mb-3 cursor-pointer hover:border-primary/40 transition-colors">' +
+          "<div data-on-click=\"go('event_detail.html?id=" +
+          (Number(e.id) || 0) +
+          '\')" class="flex items-center gap-4 border border-outline-variant/30 rounded-xl p-4 mb-3 cursor-pointer hover:border-primary/40 transition-colors">' +
           '<div class="w-12 h-12 rounded-xl bg-gradient-to-br from-primary to-primary-container flex items-center justify-center flex-shrink-0">' +
           '<span class="material-symbols-outlined text-white text-xl" style="font-variation-settings:\'FILL\' 1">music_note</span>' +
           "</div>" +
           '<div class="flex-1 min-w-0"><p class="font-bold text-sm text-on-surface truncate">' +
-          e.title +
+          _btEscapeHtml(e.title) +
           "</p>" +
           '<p class="text-xs text-outline flex items-center gap-1"><span class="material-symbols-outlined text-xs">location_on</span>' +
-          e.location +
+          _btEscapeHtml(e.location) +
           "</p></div>" +
           '<span class="font-black font-headline text-sm text-primary flex-shrink-0">' +
           btPrice(e.price) +
@@ -1238,7 +1402,7 @@ function btShowFeedback() {
       [1, 2, 3, 4, 5]
         .map(function (i) {
           return (
-            '<span onclick="btSetStar(' +
+            '<span data-on-click="btSetStar(' +
             i +
             ')" data-star="' +
             i +
@@ -1461,6 +1625,21 @@ function btSimulatorPromo(variant) {
     "</div>"
   );
 }
+
+// Actions data-on-* des gabarits de ce fichier. btAuth : seulement logout (pas tout l'objet).
+btActions({
+  btAuth: { logout: function () { return btAuth.logout(); } },
+  btToggleAccountMenu: btToggleAccountMenu,
+  btShowTickets: btShowTickets,
+  btShowFavorites: btShowFavorites,
+  btShowSettings: btShowSettings,
+  btShowFeedback: btShowFeedback,
+});
+btActionsLazy({
+  btSetStar: function () { return window.btSetStar; },
+  // Déclarée par chaque page publique (menu mobile) ; absente ailleurs
+  toggleMobileMenu: function () { return typeof toggleMobileMenu === "function" ? toggleMobileMenu : undefined; },
+});
 
 console.log("[BT] bt-api.js v4 — Design Stitch");
 

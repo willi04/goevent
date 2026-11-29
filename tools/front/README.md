@@ -39,3 +39,14 @@ python tools/front/icons.py build   # régénère la police depuis icons.txt
 
 Après toute régénération : changer le `?v=` de `/css/fonts.css` ou des feuilles dans les pages
 et dans `web/sw.js` (`APP_SHELL`, `APP_VERSION`).
+
+## Actions data-on-* (`actions.py`)
+
+```bash
+python tools/front/actions.py check   # ce que fait la CI
+```
+
+Pour les pages de `PAGES` : aucun script ni gestionnaire `on*=` en ligne (HTML et gabarits JS),
+grammaire des `data-on-*` respectée, toute action appelée enregistrée. Règles : docs/05
+(« Actions déclaratives »). Les scripts extraits des pages (`web/js/<page>-<n>.js`) sont scannés
+par Tailwind avec leur page.

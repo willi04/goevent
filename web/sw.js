@@ -3,7 +3,7 @@
 //  Cache offline, sync background, notifications push
 // ============================================================
 
-const APP_VERSION = "v1.2.8"; // À incrémenter à chaque changement de ce fichier ou de l'App Shell
+const APP_VERSION = "v1.2.9"; // À incrémenter à chaque changement de ce fichier ou de l'App Shell
 const CACHE_STATIC = "goevent-static-" + APP_VERSION;
 const CACHE_API = "goevent-api-" + APP_VERSION;
 // API de prod + API locale (dev). Seules les lectures publiques de la liste
@@ -28,7 +28,7 @@ const APP_SHELL = [
   "/scanner.html",
   "/ticket_view.html",
   "/invitation.html",
-  "/bt-api.js?v=2026112906", // même URL que les balises <script> des pages (à aligner à chaque montée de version)
+  "/bt-api.js?v=2026112907", // même URL que les balises <script> des pages (à aligner à chaque montée de version)
   "/auth-guard.js?v=2026112903",
   "/vendor/qrcode-generator-2.0.4.js",
   "/vendor/html5-qrcode-2.3.8.min.js",

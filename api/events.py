@@ -19,7 +19,7 @@ from models.ticket import Ticket
 from models.user import User
 from schemas.event import EventCreate, EventUpdate
 from core.event_categories import CATEGORIES, canonical, variants
-from core.event_query import like, organisateur_actif, window
+from core.event_query import exemples_masques, like, organisateur_actif, window
 from utils.serializers import _event_dict
 
 router = APIRouter()
@@ -53,6 +53,8 @@ def list_events(
 
     # Événements privés (invitations) : jamais listés ni recherchables
     query = db.query(Event).filter(Event.is_active == True, Event.visibility == "public", organisateur_actif())
+    if exemples_masques(db):
+        query = query.filter(Event.is_demo.is_(False))
 
     # Filtre temporel
     if upcoming_only:
@@ -99,6 +101,7 @@ def list_events(
         order_clauses = [Event.event_date.desc()]
     else:
         order_clauses = [Event.event_date.asc()]
+    order_clauses.insert(0, Event.is_demo.asc())   # vrais événements avant les exemples
 
     # ─── Chantier 17 : sélection des boostés visibles (rotation 5 min) ──
     # On limite à MAX_BOOSTS_VISIBLE boostés visibles simultanément, peu importe
@@ -159,13 +162,12 @@ def list_events(
 def get_categories(db: Session = Depends(get_db)):
     # Catégories des événements PUBLICS à venir (jamais « Privé »), variantes
     # fusionnées sur le libellé canonique, triées par nombre d'événements.
-    cats = (
-        db.query(Event.category, func.count(Event.id).label("count"))
-        .filter(Event.is_active == True, Event.visibility == "public", organisateur_actif(),
-                Event.event_date >= datetime.utcnow())
-        .group_by(Event.category)
-        .all()
-    )
+    q = (db.query(Event.category, func.count(Event.id).label("count"))
+         .filter(Event.is_active == True, Event.visibility == "public", organisateur_actif(),
+                 Event.event_date >= datetime.utcnow()))
+    if exemples_masques(db):
+        q = q.filter(Event.is_demo.is_(False))
+    cats = q.group_by(Event.category).all()
     merged = {}
     for c, n in cats:
         label = canonical(c) or "Autre"
@@ -207,6 +209,8 @@ def related_events(event_id: int, limit: int = Query(6, ge=1, le=12), db: Sessio
     base = (db.query(Event).options(joinedload(Event.organizer_user))
             .filter(Event.visibility == "public", Event.is_active == True, organisateur_actif(),
                     Event.event_date >= now, Event.id != ev.id))
+    if exemples_masques(db):
+        base = base.filter(Event.is_demo.is_(False))
     boosted = {r[0] for r in db.query(BoostOrder.event_id).filter(
         BoostOrder.status == "actif", BoostOrder.ends_at > now).all()}
     out, seen = [], set()

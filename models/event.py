@@ -29,6 +29,10 @@ class Event(Base):
     deactivated_reason = Column(String(300), nullable=True)
     deactivated_at     = Column(DateTime, nullable=True)
     deactivated_by     = Column(Integer, nullable=True)
+    # Événement d'exemple (lot C, vitrine avant les vrais événements) : badge « Exemple »,
+    # jamais vendu ni réservé ni promu ; masqué des listes dès EXEMPLES_MASQUES_A vrais
+    # événements à venir. Lue par toutes les routes events → ALTER à la main AVANT le push.
+    is_demo            = Column(Boolean, nullable=False, default=False, server_default="false")
     organizer_id    = Column(Integer, ForeignKey("users.id"))
 
     organizer_user = relationship("User", back_populates="events", foreign_keys=[organizer_id])

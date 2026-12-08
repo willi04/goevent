@@ -53,6 +53,7 @@ def _event_dict(e, include_organizer=True, is_boosted=False):
         "is_sold_out": e.seats_sold >= e.total_seats,
         "cover_image_url": e.cover_image_url,
         "is_active": e.is_active,
+        "is_demo": bool(getattr(e, "is_demo", False)),
         "organizer": organizer_name,
         "organizer_role": organizer_role,
         "organizer_id": e.organizer_id,

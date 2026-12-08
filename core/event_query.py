@@ -25,6 +25,27 @@ def organisateur_actif():
     return ~exists().where(and_(User.id == Event.organizer_id, User.is_active.is_(False)))
 
 
+_EXEMPLES = {"t": 0.0, "masques": False}
+
+
+def exemples_masques(db) -> bool:
+    """Vrai dès que les vrais événements publics à venir atteignent EXEMPLES_MASQUES_A :
+    les exemples sortent alors des listes (accueil, page Événements, catégories, « À découvrir »).
+    Résultat gardé 60 s par instance (une requête COUNT au plus par minute)."""
+    import time
+    from sqlalchemy import func
+    from core.config import settings
+    now = time.time()
+    if now - _EXEMPLES["t"] < 60:
+        return _EXEMPLES["masques"]
+    n = db.query(func.count(Event.id)).filter(
+        Event.is_active.is_(True), Event.visibility == "public", Event.is_demo.is_(False),
+        Event.event_date >= datetime.utcnow(), organisateur_actif(),
+    ).scalar() or 0
+    _EXEMPLES.update(t=now, masques=n >= settings.EXEMPLES_MASQUES_A)
+    return _EXEMPLES["masques"]
+
+
 def like(q: str) -> str:
     """Motif ILIKE « contient », jokers de l'utilisateur neutralisés."""
     q = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

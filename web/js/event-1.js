@@ -75,6 +75,7 @@ function toggleMobileMenu() {
   function card(e, header) {
     var past = toDate(e.event_date) < new Date();
     var badge = past ? '<span class="ev-b inline-flex bg-gray-900/85 text-white">Terminé</span>'
+      : e.is_demo ? '<span class="ev-b inline-flex bg-amber-100 text-amber-800">Exemple</span>'
       : e.is_sold_out ? '<span class="ev-b inline-flex bg-gray-900/90 text-white">Complet</span>'
       : e.is_boosted ? '<span class="ev-b hidden md:inline-flex bg-gradient-to-r from-orange-500 to-red-500 text-white">À la une</span>' : "";
     return (header ? '<div>' + header : "<div>") +

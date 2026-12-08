@@ -429,6 +429,7 @@
                     ${boostBadge}
                     ${freeBadge}
                     ${soldOutBadge}
+                    ${event.is_demo ? '<div class="absolute bottom-3 left-3 bg-amber-100 text-amber-800 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shadow-sm">Exemple</div>' : ""}
                 </div>
                 <div class="px-2 flex flex-col flex-grow">
                     <h3 class="font-headline font-extrabold text-gray-900 text-lg line-clamp-2 mb-2 leading-tight group-hover:text-primary transition-colors">${_btEscapeHtml(event.title)}</h3>
@@ -488,6 +489,7 @@
                     ${boostBadge}
                     ${freeBadgeNetflix}
                     ${soldOutBadgeNetflix}
+                    ${event.is_demo ? '<div class="absolute top-3 left-3 bg-amber-100 text-amber-800 text-[9px] font-black uppercase px-2 py-1 rounded shadow-md">Exemple</div>' : ""}
                     <div class="absolute bottom-4 left-4 right-4">
                         <h3 class="text-white font-extrabold text-base md:text-lg line-clamp-1 leading-tight">${_btEscapeHtml(event.title)}</h3>
                         <p class="text-primary-fixed font-bold text-[10px] uppercase mt-1">

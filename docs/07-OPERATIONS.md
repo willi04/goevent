@@ -444,6 +444,19 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
 - **Catégories** : liste fermée dans `core/event_categories.py` ; ajouter une
   catégorie = l'ajouter à `CATEGORIES` (et au formulaire organisateur).
 
+## Événements d'exemple (lot C)
+
+- **Avant le push** (console Neon, production) : étape 1 de
+  `scripts/2026-12-09_lot_c_exemples.sql` (ALTER `is_demo`, seul), puis
+  étape 2 (exemples, vitrine de 13 événements, comptes de démonstration
+  renommés et désactivés). Contrôles en fin de script.
+- **Masquage** : automatique dès `EXEMPLES_MASQUES_A` vrais événements
+  publics à venir (variable Render, défaut 6, effet sous 60 s). Les pages
+  restent lisibles par lien direct, toujours sans vente.
+- **Suppression définitive** des exemples : quand ils sont masqués depuis
+  quelques semaines, par script (billets de test, codes promo, boosts
+  attachés).
+
 ## Équipe commerciale (lot 4.5)
 
 - **Avant le déploiement** : `users`, `private_event_settings`,

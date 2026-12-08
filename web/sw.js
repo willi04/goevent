@@ -3,7 +3,7 @@
 //  Cache offline, sync background, notifications push
 // ============================================================
 
-const APP_VERSION = "v1.2.16"; // À incrémenter à chaque changement de ce fichier ou de l'App Shell
+const APP_VERSION = "v1.2.17"; // À incrémenter à chaque changement de ce fichier ou de l'App Shell
 const CACHE_STATIC = "goevent-static-" + APP_VERSION;
 const CACHE_API = "goevent-api-" + APP_VERSION;
 // API de prod + API locale (dev). Seules les lectures publiques de la liste
@@ -39,20 +39,20 @@ const APP_SHELL = [
   // Styles compilés et polices hébergées (plus de CDN Tailwind ni de Google Fonts) : même ?v= que les pages
   "/css/fonts.css?v=2026112912",
   "/css/tw-site.css?v=2026112912",
-  "/css/tw-site-r.css?v=2026112912",
+  "/css/tw-site-r.css?v=2026120901",
   "/css/tw-app.css?v=2026112912",
   "/fonts/material-symbols/material-symbols-outlined.woff2?v=2026112912",
   "/fonts/manrope/manrope-latin-wght-normal.woff2",
   "/fonts/plus-jakarta-sans/plus-jakarta-sans-latin-wght-normal.woff2",
   // Scripts extraits des pages ci-dessus (lot 7, plus de script en ligne) : même ?v= que la page,
   // sinon une page en cache s'ouvrirait hors ligne sans son code
-  "/js/index-1.js?v=2026112908",
+  "/js/index-1.js?v=2026120901",
   "/js/login-1.js?v=2026112908",
   "/js/login-2.js?v=2026112911",
   "/js/signup-1.js?v=2026112908",
   "/js/signup-2.js?v=2026112908",
-  "/js/event-1.js?v=2026112908",
-  "/js/event_detail-1.js?v=2026120801",
+  "/js/event-1.js?v=2026120901",
+  "/js/event_detail-1.js?v=2026120901",
   "/js/a_propos-1.js?v=2026112908",
   "/js/user_dashboard-1.js?v=2026112909",
   "/js/artist_dashboard-1.js?v=2026112909",

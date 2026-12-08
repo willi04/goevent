@@ -194,7 +194,8 @@
      // peut être vendu, peu importe l'état du JSONB (source unique de vérité BD).
      // Billetterie fermée (retiré du site, annulé, organisateur désactivé) : comme complet,
      // avec son propre message. Avant : bouton d'achat affiché, refus seulement au paiement.
-     if (currentEvent.is_sold_out || currentEvent.is_active === false) {
+     // Événement d'exemple (lot C) : vitrine, jamais vendu (refus 409 côté serveur aussi)
+     if (currentEvent.is_sold_out || currentEvent.is_active === false || currentEvent.is_demo) {
        availableTiers = [];
      } else {
        availableTiers = rawTiers.filter((tier) => {
@@ -432,7 +433,9 @@ function renderTiers() {
                <div class="bg-red-50 border-2 border-red-100 rounded-[1.5rem] p-6 text-center animate-in fade-in duration-500">
                    <span class="material-symbols-outlined text-red-500 text-4xl mb-2">event_busy</span>
                    <p class="font-headline font-extrabold text-red-700 text-lg">Guichet Fermé</p>
-                   <p class="text-sm text-red-500 mt-1 font-medium">${currentEvent && currentEvent.is_active === false
+                   <p class="text-sm text-red-500 mt-1 font-medium">${currentEvent && currentEvent.is_demo
+                     ? "Événement d'exemple : il montre à quoi ressemblera une page GoEvent. Aucun billet n'est en vente."
+                     : currentEvent && currentEvent.is_active === false
                      ? "La billetterie de cet événement est fermée. Les billets déjà achetés restent consultables dans « Mes billets »."
                      : "Toutes les catégories sont épuisées pour cet événement."}</p>
                </div>
@@ -544,7 +547,8 @@ function renderTiers() {
      btn.disabled = true;
      btn.className =
        "w-full py-4 md:py-5 rounded-2xl bg-gray-100 text-gray-400 font-bold text-sm transition-all cursor-not-allowed";
-     btn.innerHTML = currentEvent && currentEvent.is_active === false ? "Billetterie fermée" : "Événement Complet";
+     btn.innerHTML = currentEvent && currentEvent.is_demo ? "Événement d'exemple"
+       : currentEvent && currentEvent.is_active === false ? "Billetterie fermée" : "Événement Complet";
      return;
    }
 
@@ -682,7 +686,8 @@ function renderTiers() {
      if (e.location) c.push(e.location);
      chips.innerHTML = c.map(function (t) { return '<span class="bg-white/15 backdrop-blur px-3 py-1 rounded-full">' + _btEscapeHtml(t) + "</span>"; }).join("") +
        (isPast ? '<span class="bg-gray-900/80 px-3 py-1 rounded-full">Terminé</span>'
-         : '<span class="bg-secondary-container text-black px-3 py-1 rounded-full">' + (minPrice > 0 ? "dès " + edPrice(minPrice) : "Gratuit") + "</span>");
+         : '<span class="bg-secondary-container text-black px-3 py-1 rounded-full">' + (minPrice > 0 ? "dès " + edPrice(minPrice) : "Gratuit") + "</span>") +
+       (e.is_demo ? '<span class="bg-amber-100 text-amber-800 px-3 py-1 rounded-full font-black">Exemple</span>' : "");
    }
    // Agenda + itinéraire
    var cal = document.getElementById("add-cal");
@@ -701,8 +706,8 @@ function renderTiers() {
      bar.classList.remove("hidden");
      if (isPast) { lab.textContent = "Événement terminé"; pr.textContent = edBangui(e.event_date, { day: "numeric", month: "long" }); bb.disabled = true; bb.textContent = "Terminé"; }
      else if (!availableTiers.length) {
-       var ferme = e.is_active === false;
-       lab.textContent = "Billetterie"; pr.textContent = ferme ? "Fermée" : "Complet"; bb.disabled = true; bb.textContent = ferme ? "Fermée" : "Complet";
+       var etat = e.is_demo ? "Exemple" : e.is_active === false ? "Fermée" : "Complet";
+       lab.textContent = "Billetterie"; pr.textContent = etat; bb.disabled = true; bb.textContent = etat;
      }
      else {
        lab.textContent = minPrice > 0 ? "À partir de" : "Entrée"; pr.textContent = edPrice(minPrice); bb.onclick = function () { edTix(true); };
@@ -725,13 +730,13 @@ function renderTiers() {
      var list = await btApi.get("/events/" + currentEvent.id + "/related?limit=6");
      if (!list || !list.length) { sec.classList.add("hidden"); return; }
      grid.innerHTML = list.map(function (e, i) {
-       var tag = e.related_reason === "organizer" ? "Même organisateur" : (e.is_boosted && !e.is_sold_out ? "À la une" : "");
+       var tag = e.is_demo ? "Exemple" : e.related_reason === "organizer" ? "Même organisateur" : (e.is_boosted && !e.is_sold_out ? "À la une" : "");
        return '<a href="event_detail.html?id=' + e.id + '" class="snap-start shrink-0 w-[72%] sm:w-[45%] md:w-auto bg-white rounded-3xl overflow-hidden shadow-sm border border-gray-100 hover:shadow-xl transition-shadow flex flex-col' + (i > 2 ? " md:hidden" : "") + '">' +
          '<div class="relative aspect-[16/10] bg-gray-100"><img src="' + _btEscapeHtml(e.cover_image_url || "icons/event-default.svg") + '" alt="" loading="lazy" class="w-full h-full object-cover" data-on-error="imgSrc(this, \'icons/event-default.svg\')">' +
          '<span class="absolute top-3 left-3 bg-white/95 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider text-primary">' + _btEscapeHtml(e.category || "Événement") + "</span>" +
          (e.is_sold_out ? '<span class="absolute top-3 right-3 bg-gray-900/90 text-white px-2 py-0.5 rounded-full text-[10px] font-black uppercase">Complet</span>' : "") + "</div>" +
          '<div class="p-4 flex-1 flex flex-col">' +
-         (tag ? '<p class="text-[10px] font-black uppercase tracking-widest ' + (tag === "À la une" ? "text-orange-600" : "text-gray-400") + ' mb-1">' + tag + "</p>" : "") +
+         (tag ? '<p class="text-[10px] font-black uppercase tracking-widest ' + (tag === "À la une" ? "text-orange-600" : tag === "Exemple" ? "text-amber-800" : "text-gray-400") + ' mb-1">' + tag + "</p>" : "") +
          '<p class="text-xs text-primary font-bold">' + _btEscapeHtml(edBangui(e.event_date, { weekday: "short", day: "numeric", month: "short" })) + "</p>" +
          '<h4 class="font-headline font-extrabold text-gray-900 text-base leading-tight line-clamp-2 mt-0.5">' + _btEscapeHtml(e.title) + "</h4>" +
          '<p class="text-sm text-gray-500 truncate mt-0.5">' + _btEscapeHtml(e.location || "") + "</p>" +

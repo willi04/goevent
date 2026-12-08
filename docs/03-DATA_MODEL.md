@@ -128,6 +128,13 @@ Colonnes essentielles :
   motif de la désactivation (équipe : obligatoire, journalisé
   `event_deactivated` ; organisateur : « Retiré par l'organisateur »),
   remis à NULL à la réactivation.
+- `is_demo` (lot C, 09/12/2026) : événement d'exemple (vitrine avant les
+  vrais événements). Jamais vendu ni réservé (`lock_event_for_booking` →
+  409), ni code promo, ni boost ; badge « Exemple » sur les cartes et la
+  fiche ; trié après les vrais événements ; masqué des listes dès
+  `EXEMPLES_MASQUES_A` (défaut 6, variable Render) vrais événements publics
+  à venir (`core/event_query.exemples_masques`, cache 60 s). Jamais posé par
+  l'API : script `scripts/2026-12-09_lot_c_exemples.sql`.
 - `cover_image_url` : image de couverture stockée en base64 directement
   dans la colonne (migration vers CDN Cloudinary prévue).
 

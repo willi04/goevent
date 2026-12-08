@@ -288,6 +288,12 @@ MIGRATIONS = [
         "ADD COLUMN IF NOT EXISTS two_factor_recovery TEXT, "
         "ADD COLUMN IF NOT EXISTS two_factor_enabled_at TIMESTAMP",
     ),
+    # Lot C (exemples) : colonne lue par toutes les routes events → exécutée à la main sur Neon
+    # AVANT le push (docs/07). Ici : filet idempotent.
+    (
+        "events.is_demo (événements d'exemple)",
+        "ALTER TABLE events ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT false",
+    ),
 ]
 
 

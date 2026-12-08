@@ -60,6 +60,11 @@ class Settings(BaseSettings):
     # ── ENVIRONNEMENT ───────────────────────────────────────────
     ENV: str = "production"
 
+    # ── ÉVÉNEMENTS D'EXEMPLE (lot C) ────────────────────────────
+    # Les exemples disparaissent des listes dès qu'il y a au moins ce nombre de vrais
+    # événements publics à venir. Modifiable sur Render sans déploiement de code.
+    EXEMPLES_MASQUES_A: int = 6
+
     # ── NGSER / ORANGE MONEY ────────────────────────────────────
     NGSER_BASE_URL: str = "https://securetest.crossroad-africa.net"
     NGSER_AUTH_TOKEN: str               # obligatoire : flux d'achat

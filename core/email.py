@@ -411,3 +411,38 @@ def envoyer_mail_report(email_dest, nom, event_title, old_date, new_date, old_lo
         server.quit()
     except Exception as e:
         print(f"❌ Erreur e-mail report : {e}")
+
+
+def envoyer_refus_annulation(email_dest, nom, event_title, motif):
+    """Demande d'annulation refusée par l'équipe (lot H1) : l'événement reste en vente."""
+    if not settings.SENDER_EMAIL or not settings.SENDER_PASSWORD:
+        print("⚠️ Email credentials missing, skipping email")
+        return
+    html_body = f"""
+    <html><body style="font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px;">
+      <div style="background:#ffffff; max-width:500px; margin:0 auto; padding:30px; border-radius:20px; border:1px solid #e2e2e2;">
+        <h2 style="color:#00502c; margin:0 0 5px 0;">GoEvent</h2>
+        <p style="color:#1a1c1c; font-size:15px;">Bonjour {_esc(nom or "")},</p>
+        <p style="color:#4b5563; font-size:14px; line-height:1.6;">Votre demande d'annulation de
+          <strong>{_esc(event_title)}</strong> n'a pas été acceptée. L'événement reste en vente.</p>
+        <div style="background:#fff7ed; border-left:4px solid #c2410c; padding:12px 15px; margin:16px 0;">
+          <p style="color:#1a1c1c; font-size:14px; margin:0;">Motif : {_esc(motif)}</p>
+        </div>
+        <p style="color:#4b5563; font-size:14px; line-height:1.6;">Vous pouvez faire une nouvelle demande
+          depuis votre tableau de bord, ou nous écrire à goevent.africa@gmail.com.</p>
+      </div>
+    </body></html>
+    """
+    msg = MIMEMultipart()
+    msg["From"] = f"GoEvent <{settings.SENDER_EMAIL}>"
+    msg["To"] = email_dest
+    msg["Subject"] = "Demande d'annulation refusée : " + " ".join(str(event_title or "").split())[:90]
+    msg.attach(MIMEText(html_body, "html"))
+    try:
+        server = smtplib.SMTP("smtp.gmail.com", 587, timeout=10)
+        server.starttls()
+        server.login(settings.SENDER_EMAIL, settings.SENDER_PASSWORD)
+        server.send_message(msg)
+        server.quit()
+    except Exception as e:
+        print(f"❌ Erreur e-mail refus annulation : {e}")

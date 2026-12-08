@@ -9,6 +9,7 @@ import uuid
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from pydantic import BaseModel, Field
 
 from datetime import datetime
 from core.database import get_db
@@ -303,8 +304,42 @@ def get_admin_cancellations(db: Session = Depends(get_db), current_user: User = 
         "organizer_name": r.organizer.org_name or r.organizer.full_name,
         "reason": r.reason,
         "status": r.status,
+        "admin_note": r.admin_note,
         "created_at": r.created_at,
+        "decided_at": r.decided_at,
     } for r in requests]
+
+
+class CancelRejectIn(BaseModel):
+    reason: str = Field(..., min_length=5, max_length=500)
+
+
+@router.post("/admin/cancellations/{request_id}/reject")
+@limiter.limit("20/minute")
+def reject_cancellation(request_id: int, data: CancelRejectIn, request: Request, background_tasks: BackgroundTasks,
+                        db: Session = Depends(get_db), current_user: User = Depends(get_current_admin)):
+    """Refus motivé (lot H1) : l'événement reste en vente, l'organisateur voit le motif dans son
+    tableau de bord et le reçoit par e-mail ; il peut refaire une demande. Avant : seule
+    l'acceptation existait, une demande refusée restait « en cours d'examen » à vie."""
+    from core.email import envoyer_refus_annulation
+
+    motif = " ".join("".join(ch for ch in data.reason if ord(ch) >= 32).split())
+    if len(motif) < 5:
+        raise HTTPException(422, "Motif trop court")
+    cr = db.query(CancellationRequest).filter(CancellationRequest.id == request_id).with_for_update().first()
+    if not cr:
+        raise HTTPException(404, "Demande introuvable")
+    if cr.status != "en_attente":
+        raise HTTPException(409, "Demande déjà traitée")
+    cr.status, cr.admin_note, cr.decided_at, cr.decided_by = "rejete", motif, datetime.utcnow(), current_user.id
+    db.commit()
+    org = cr.organizer
+    if org and org.email:
+        background_tasks.add_task(envoyer_refus_annulation, org.email, org.full_name,
+                                  cr.event.title if cr.event else "Événement", motif)
+    log_security_event(db, "event_cancel_rejected", request, current_user.id,
+                       "Demande %d (événement %s) : %s" % (cr.id, cr.event_id, motif[:150]))
+    return {"message": "Demande refusée", "status": "rejete"}
 
 
 @router.post("/admin/cancellations/{request_id}/approve")
@@ -433,6 +468,7 @@ def approve_cancellation(request_id: int, request: Request, background_tasks: Ba
 
     event.is_active = False
     cancel_req.status = "traite"
+    cancel_req.decided_at, cancel_req.decided_by = datetime.utcnow(), current_user.id
     db.commit()
 
     for email, name, title, amount, is_refund in emails_queued:

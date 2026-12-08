@@ -294,6 +294,12 @@ MIGRATIONS = [
         "events.is_demo (événements d'exemple)",
         "ALTER TABLE events ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT false",
     ),
+    # Lot H1 : refus d'une demande d'annulation (table peu lue : migration au démarrage)
+    (
+        "cancellation_requests.admin_note + decided_* (refus motivé)",
+        "ALTER TABLE cancellation_requests ADD COLUMN IF NOT EXISTS admin_note TEXT, "
+        "ADD COLUMN IF NOT EXISTS decided_at TIMESTAMP, ADD COLUMN IF NOT EXISTS decided_by INTEGER",
+    ),
 ]
 
 

@@ -444,6 +444,14 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
 - **Catégories** : liste fermée dans `core/event_categories.py` ; ajouter une
   catégorie = l'ajouter à `CATEGORIES` (et au formulaire organisateur).
 
+## Refus d'une demande d'annulation (lot H1)
+
+- **Avant le push** : `GET /organizer/stats` lit les nouvelles colonnes →
+  exécuter à la main sur Neon :
+  `SET lock_timeout = '5s'; ALTER TABLE cancellation_requests ADD COLUMN IF NOT EXISTS admin_note TEXT, ADD COLUMN IF NOT EXISTS decided_at TIMESTAMP, ADD COLUMN IF NOT EXISTS decided_by INTEGER;`
+- Back-office → Annulations : « Refuser » (motif envoyé à l'organisateur)
+  ou « Accepter : annuler et rembourser ».
+
 ## Contrôle des billets hors ligne (lot G)
 
 - **Avant les portes** : chaque agent ouvre le scanner EN LIGNE (la liste

@@ -566,6 +566,15 @@ Les textes, images et liens des pages publiques sont modifiables depuis
   correspond, sinon 10 min ; 64 images décodées gardées en mémoire). Une URL
   https externe est renvoyée telle quelle. L'aperçu de partage
   (`web/api/og-event.js`) utilise désormais cette adresse.
+- **Tableau de bord organisateur** (lot H1) : `GET /organizer/stats` donne
+  pour chaque événement `finances` (`core/payouts.finances`, 3 requêtes
+  groupées) : brut = prix des billets payés (promo déduite, hors frais
+  acheteur), commission réellement retenue, part de l'organisateur, déjà
+  versé, retrait en cours, disponible, motif si le retrait est impossible,
+  billets payés / gratuits / en paiement ; `revenue` = ce brut (avant :
+  `seats_sold × price`). `has_sales` commande l'écran « Modifier
+  l'événement » (date et lieu grisés dès la 1re vente ; `PUT /events`
+  tranche). Liste des catégories d'événement lue sur `/categories/all`.
 - **Organisateur désactivé** (`core/event_query.organisateur_actif`) : ses
   événements ne sont plus listés (`/events`, `/categories`, `/related`,
   `/events/by-slug`), ni vendus (`lock_event_for_booking`) ;

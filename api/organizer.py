@@ -18,7 +18,7 @@ from models.event import Event
 from models.ticket import Ticket
 from models.user import User
 from models.payment import Payment, PayoutRequest
-from core.payouts import cagnottes_retirables, controle_retrait
+from core.payouts import cagnottes_retirables, controle_retrait, finances
 from core.founders import evenements_fondateurs
 from core.email import envoyer_alerte_annulation_admin, envoyer_alerte_numero_retrait
 from models.partner import CancellationRequest
@@ -118,14 +118,20 @@ def organizer_stats(db: Session = Depends(get_db), current_user: User = Depends(
 
     fondateurs = evenements_fondateurs(db, [e.id for e in events])   # offre fondateurs (lot D)
 
-    # Statut de la demande d'annulation par événement (une requête) : « traite » prime sur « en_attente »
-    annulations = {}
+    # Statut de la demande d'annulation par événement (une requête) : « traite » prime sur
+    # « en_attente », qui prime sur le dernier refus (« rejete », motif de l'équipe joint).
+    annulations, motifs_refus = {}, {}
+    rang = {"traite": 3, "en_attente": 2, "rejete": 1}
     if events:
-        for eid, st in db.query(CancellationRequest.event_id, CancellationRequest.status).filter(
+        for eid, st, note in db.query(CancellationRequest.event_id, CancellationRequest.status,
+                                      CancellationRequest.admin_note).filter(
                 CancellationRequest.event_id.in_([e.id for e in events]),
-                CancellationRequest.status.in_(("en_attente", "traite"))).all():
-            if annulations.get(eid) != "traite":
+                CancellationRequest.status.in_(tuple(rang))).order_by(CancellationRequest.id).all():
+            if rang[st] >= rang.get(annulations.get(eid), 0):
                 annulations[eid] = st
+                if st == "rejete":
+                    motifs_refus[eid] = note
+    montants = finances(db, events, {eid for eid, st in annulations.items() if st == "traite"})
 
     # Tri par event_date DESC (plus proche/futur d'abord, passés à la fin).
     # Cohérent avec le tri appliqué côté front dans organisation_dashboard.html
@@ -141,11 +147,15 @@ def organizer_stats(db: Session = Depends(get_db), current_user: User = Depends(
     for e in sorted_events:
         cagnotte_event = cagnottes[e.id]
 
+        f = montants[e.id]
         events_data.append({
             **_event_dict(e),
-            "revenue": e.seats_sold * e.price,
+            "revenue": f["gross_fcfa"],      # avant : seats_sold × prix (faux : en attente, gratuits, promos)
             "cagnotte": cagnotte_event,
-            "cancellation_status": annulations.get(e.id),   # None | en_attente | traite
+            "finances": f,                   # lot H1 : montants calculés par le serveur
+            "has_sales": bool(f["tickets_paid"] or f["tickets_free"] or f["tickets_pending"]),
+            "cancellation_status": annulations.get(e.id),   # None | en_attente | traite | rejete
+            "cancellation_note": motifs_refus.get(e.id) if annulations.get(e.id) == "rejete" else None,
             "founder_offer": e.id in fondateurs,             # commission organisateur 0 % (lot D)
             "fill_rate": round(e.seats_sold / e.total_seats * 100, 1) if e.total_seats else 0,
         })

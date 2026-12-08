@@ -1405,7 +1405,7 @@ function applyPricing(days, amount) {
      list.innerHTML = cancels
        .map(
          (c) => `
-     <div class="card p-5 border-l-4 ${c.status === "traite" ? "border-green-500" : "border-red-500"}">
+     <div class="card p-5 border-l-4 ${c.status === "traite" ? "border-green-500" : c.status === "rejete" ? "border-gray-300" : "border-red-500"}">
        <div class="flex justify-between items-start gap-4 mb-3">
          <div>
            <p class="font-black text-gray-900">${_btEscapeHtml(c.event_title)}</p>
@@ -1413,21 +1413,26 @@ function applyPricing(days, amount) {
              <span class="material-symbols-outlined text-[14px]">storefront</span> ${_btEscapeHtml(c.organizer_name)}
            </p>
          </div>
-         <span class="badge ${c.status === "traite" ? "badge-green" : "badge-red"}">
-           ${c.status === "traite" ? "Traité" : "Urgent - En attente"}
+         <span class="badge ${c.status === "traite" ? "badge-green" : c.status === "rejete" ? "badge-gray" : "badge-red"}">
+           ${c.status === "traite" ? "Acceptée" : c.status === "rejete" ? "Refusée" : "Urgent - En attente"}
          </span>
        </div>
        <div class="bg-red-50 p-4 rounded-xl mb-3 border border-red-100">
            <p class="text-[10px] font-bold text-red-600 uppercase tracking-widest mb-2">Raison détaillée (Min 100 caractères) :</p>
            <p class="text-sm text-gray-800 italic leading-relaxed">"${_btEscapeHtml(c.reason)}"</p>
        </div>
+       ${c.status === "rejete" && c.admin_note ? `<p class="text-sm text-gray-600 mb-3"><b>Motif du refus :</b> ${_btEscapeHtml(c.admin_note)}</p>` : ""}
        ${
-         c.status !== "traite"
+         c.status === "en_attente"
            ? `
-       <div class="mt-4 pt-4 border-t border-red-100 flex justify-end">
+       <div class="mt-4 pt-4 border-t border-red-100 flex justify-end gap-2 flex-wrap">
+           <button data-on-click="refuserAnnulation(${c.id})" class="px-5 py-2.5 bg-gray-100 text-gray-700 font-bold rounded-xl hover:bg-gray-200 active:scale-95 transition-all flex items-center gap-2 text-sm">
+               <span class="material-symbols-outlined text-[18px]">block</span>
+               Refuser
+           </button>
            <button data-on-click="approuverAnnulation(${c.id})" class="px-5 py-2.5 bg-red-600 text-white font-bold rounded-xl hover:bg-red-700 active:scale-95 transition-all flex items-center gap-2 text-sm shadow-md">
                <span class="material-symbols-outlined text-[18px]">delete_forever</span>
-               Valider & Supprimer l'événement
+               Accepter : annuler et rembourser
            </button>
        </div>
        `
@@ -1444,6 +1449,18 @@ function applyPricing(days, amount) {
      list.innerHTML =
        '<div class="text-center text-red-500 text-sm py-8">Erreur de chargement des annulations</div>';
    }
+ }
+ async function refuserAnnulation(requestId) {
+     const motif = prompt("Motif du refus (envoyé à l'organisateur, 5 caractères minimum) :");
+     if (motif === null) return;
+     if (motif.trim().length < 5) { btToast("Motif trop court.", "error"); return; }
+     try {
+         await btApi.post("/admin/cancellations/" + requestId + "/reject", { reason: motif.trim() });
+         btToast("Demande refusée : l'organisateur est prévenu.", "success");
+         loadCancellations();
+     } catch (error) {
+         btToast(error.message || "Erreur", "error");
+     }
  }
  async function approuverAnnulation(requestId) {
      if (!confirm("⚠️ ATTENTION : Cela va annuler l'événement, créer les demandes de remboursement et notifier tous les acheteurs par email. Êtes-vous sûr ?")) return;
@@ -2106,7 +2123,8 @@ function applyPricing(days, amount) {
 // peut être chargé avant ou après). btAuth.logout est fourni par bt-api.js.
 window.BT_ACTIONS_LAZY = Object.assign(window.BT_ACTIONS_LAZY || {}, {
   addAdminNote: () => addAdminNote, applySlotPricing: () => applySlotPricing,
-  approuverAnnulation: () => approuverAnnulation, closeContractModal: () => closeContractModal,
+  approuverAnnulation: () => approuverAnnulation, refuserAnnulation: () => refuserAnnulation,
+  closeContractModal: () => closeContractModal,
   closeFbPackModal: () => closeFbPackModal, closePinModal: () => closePinModal,
   closeRefundModal: () => closeRefundModal, closeSlideModal: () => closeSlideModal,
   closeSlidePreview: () => closeSlidePreview, closeStaffModal: () => closeStaffModal, copyPin: () => copyPin,

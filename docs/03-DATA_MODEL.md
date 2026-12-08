@@ -53,7 +53,7 @@ définies dans `core/migrations.py` et exécutées au démarrage du backend.
 | `followers` | `social.py` | Fans suivant un organisateur |
 | `feedbacks` | `social.py` | Retours utilisateurs libres |
 | `partner_requests` | `partner.py` | Formulaires de contact partenaires |
-| `cancellation_requests` | `partner.py` | Demandes d'annulation d'événement |
+| `cancellation_requests` | `partner.py` | Demandes d'annulation d'événement (`en_attente` → `traite` ou `rejete` ; `admin_note` = motif du refus, `decided_at`, `decided_by`, lot H1) |
 | `audience_export_logs` | `audience_log.py` | Traçabilité légale des exports CSV audience |
 | `premium_interests` | `premium_interest.py` | Manifestations d'intérêt pour l'offre premium |
 

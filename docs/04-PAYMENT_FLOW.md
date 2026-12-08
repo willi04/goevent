@@ -464,6 +464,10 @@ FB) est portée par `_process_boost` et `_process_fbpack` dans
      libération habituelle.
    - Événement `is_active = False`, demande `traite`, e-mails aux acheteurs
      envoyés après la réponse (`BackgroundTasks`).
+   **Refus** (`POST /admin/cancellations/{id}/reject`, admin, motif 5-500,
+   lot H1) : demande `rejete`, motif dans `admin_note`, e-mail à
+   l'organisateur, journal `event_cancel_rejected` ; l'événement reste en
+   vente, l'organisateur voit le motif et peut refaire une demande.
 3. **Versement** des remboursements : onglet Remboursements (admin).
 
 Un événement seulement **retiré du site** par l'équipe (lot 5) n'est pas

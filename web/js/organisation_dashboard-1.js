@@ -398,9 +398,7 @@
  async function loadOrganizerStats() {
    try {
      // 1. On s'assure d'avoir l'historique des retraits pour déduire le solde disponible
-     if (!window.myPayouts || window.myPayouts.length === 0) {
-         window.myPayouts = await btApi.get("/organizer/payouts");
-     }
+     window.myPayouts = await btApi.get("/organizer/payouts");
  
      const stats = await btApi.get("/organizer/stats");
      window.lastOrganizerStats = stats;
@@ -413,16 +411,9 @@
      if (document.getElementById("s-rev"))
        document.getElementById("s-rev").textContent = (stats.total_revenue || 0).toLocaleString("fr-FR") + " FCFA";
  
-     // 3. CALCUL DU SOLDE DISPONIBLE RÉELEMENT RETIRABLE
-     const totalDeductions = (window.myPayouts || []).reduce((sum, p) => {
-         // Seuls les retraits "paye" ou "en_attente" bloquent/consomment la cagnotte
-         if (p.status === "en_attente" || p.status === "paye") {
-             return sum + p.amount;
-         }
-         return sum;
-     }, 0);
-     
-     const soldeDisponible = (stats.total_revenue || 0) - totalDeductions;
+     // 3. SOLDE DISPONIBLE : calculé par le serveur, événement par événement (lot H1).
+     // Avant : cagnotte totale − retraits « paye »/« en_attente », en ignorant « en_cours ».
+     const soldeDisponible = (stats.events || []).reduce((sum, e) => sum + ((e.finances && e.finances.available_fcfa) || 0), 0);
      
      if (document.getElementById("s-available")) {
          document.getElementById("s-available").textContent = Math.max(0, soldeDisponible).toLocaleString("fr-FR") + " FCFA";
@@ -854,7 +845,6 @@
  
  function ouvrirGestionEvenement(eventId, eventTitle, cagnotte) {
      window._orgGestion = { eventId: eventId, cagnotte: cagnotte, eventTitle: eventTitle };
-     const cagnotteFormatee = cagnotte.toLocaleString("fr-FR") + " FCFA";
      const eventData = window.lastOrganizerStats?.events?.find(e => e.id === eventId);
      const eventDate = eventData?.event_date ? new Date(eventData.event_date) : null;
      const now = new Date();
@@ -862,51 +852,48 @@
      // « Cet événement est terminé » sur tous les événements, même à venir.
      const eventTermine = !!(eventDate && eventDate <= now);
      const statutAnnulation = eventData?.cancellation_status || null;   // null | en_attente | traite
-     // Retrait : 48 h après l'événement (règle serveur, core/payouts.py) — le serveur tranche, ceci informe
-     const retraitOuvreLe = eventDate ? new Date(eventDate.getTime() + 48 * 3600 * 1000) : null;
-     const retraitOuvert = !!(retraitOuvreLe && retraitOuvreLe <= now);
-     const isZero = cagnotte <= 0;
-     
-     // Vérifier si une demande est déjà en cours dans l'historique
-     const requeteExistante = myPayouts.find(p => p.event_id === eventId);
- 
+     const f = eventData?.finances || {};
+     const fcfa = (n) => Math.round(n || 0).toLocaleString("fr-FR") + " FCFA";
+     const dispo = f.available_fcfa || 0;
+
+     // Bouton de retrait : état donné par le serveur (lot H1, core/payouts.finances).
+     // Avant : déduit dans le navigateur, un retrait annulé restait « En attente de paiement ».
      let btnPaiementClass, btnPaiementDisabled, btnPaiementMessage, onClickAction;
      let iconBtn = "payments";
- 
-     // LOGIQUE DU BOUTON (Les 4 états possibles)
-     if (requeteExistante) {
-         if (requeteExistante.status === "paye") {
-             btnPaiementClass = "bg-green-100 text-green-700 cursor-not-allowed border border-green-200";
-             btnPaiementDisabled = "disabled";
-             btnPaiementMessage = "Paiement déjà effectué";
-             iconBtn = "check_circle";
-             onClickAction = "return false";
-         } else {
-             btnPaiementClass = "bg-orange-100 text-orange-700 cursor-not-allowed border border-orange-200";
-             btnPaiementDisabled = "disabled";
-             btnPaiementMessage = "En attente de paiement";
-             iconBtn = "hourglass_empty";
-             onClickAction = "return false";
-         }
-     } else if (isZero) {
-         btnPaiementClass = "bg-gray-300 text-gray-500 cursor-not-allowed";
-         btnPaiementDisabled = "disabled";
-         btnPaiementMessage = "Aucune cagnotte disponible";
-         onClickAction = "return false";
-     } else if (!retraitOuvert) {
-         btnPaiementClass = "bg-amber-100 text-amber-700 cursor-not-allowed border border-amber-200";
-         btnPaiementDisabled = "disabled";
-         btnPaiementMessage = "Disponible 48 h après l'événement";
-         iconBtn = "schedule";
-         onClickAction = "return false";
-     } else {
+     if (!f.payout_blocked_reason) {
          btnPaiementClass = "bg-gray-900 text-white hover:bg-gray-800 active:scale-95 shadow-md";
          btnPaiementDisabled = "";
-         btnPaiementMessage = "Demander mon paiement";
+         btnPaiementMessage = "Demander mon paiement (" + fcfa(dispo) + ")";
          onClickAction = "ouvrirModalPaiementCtx()";
+     } else if ((f.paid_out_fcfa || 0) > 0 && !dispo && !(f.in_progress_fcfa > 0)) {
+         btnPaiementClass = "bg-green-100 text-green-700 cursor-not-allowed border border-green-200";
+         btnPaiementDisabled = "disabled";
+         btnPaiementMessage = "Paiement effectué";
+         iconBtn = "check_circle";
+         onClickAction = "return false";
+     } else {
+         btnPaiementClass = "bg-amber-50 text-amber-800 cursor-not-allowed border border-amber-200";
+         btnPaiementDisabled = "disabled";
+         btnPaiementMessage = _btEscapeHtml(f.payout_blocked_reason);
+         iconBtn = f.in_progress_fcfa > 0 ? "hourglass_empty" : "schedule";
+         onClickAction = "return false";
      }
- 
-     const peutAnnuler = !eventTermine && !statutAnnulation;
+     const ligne = (label, val, cls) => `<div class="flex justify-between text-sm ${cls || "text-gray-600"}"><span>${label}</span><span class="font-bold">${val}</span></div>`;
+     const taux = eventData?.founder_offer ? 0 : _btPct("organizer_pct", 7);
+     const blocMontants = `
+         <div class="bg-gray-50 rounded-2xl p-4 border border-gray-100 mb-4 space-y-2 text-left">
+           ${ligne("Billets payés", (f.tickets_paid || 0).toLocaleString("fr-FR") + (f.tickets_free ? " (+ " + f.tickets_free + " gratuit" + (f.tickets_free > 1 ? "s" : "") + ")" : ""))}
+           ${ligne("Ventes (prix des billets)", fcfa(f.gross_fcfa))}
+           ${ligne("Commission GoEvent (" + taux + " %)", "- " + fcfa(f.organizer_fee_fcfa), "text-red-500")}
+           <div class="w-full h-px bg-gray-200"></div>
+           ${ligne("Votre part", fcfa(f.net_fcfa), "text-gray-900")}
+           ${f.paid_out_fcfa ? ligne("Déjà versé", "- " + fcfa(f.paid_out_fcfa)) : ""}
+           ${f.in_progress_fcfa ? ligne("Retrait en cours", "- " + fcfa(f.in_progress_fcfa), "text-amber-700") : ""}
+           ${f.tickets_pending ? `<p class="text-[11px] text-gray-400">${f.tickets_pending} paiement(s) en cours, pas encore comptés.</p>` : ""}
+         </div>`;
+     const peutModifier = !eventTermine && eventData?.is_active !== false && statutAnnulation !== "traite";
+
+     const peutAnnuler = !eventTermine && (!statutAnnulation || statutAnnulation === "rejete");
      let blocAnnulation;
      if (statutAnnulation === "traite") {
        blocAnnulation = `
@@ -919,7 +906,10 @@
              <span class="material-symbols-outlined text-[16px] align-middle">hourglass_empty</span> Demande d'annulation en cours d'examen par GoEvent
            </div>`;
      } else if (peutAnnuler) {
-       blocAnnulation = `
+       blocAnnulation = (statutAnnulation === "rejete" ? `
+           <div class="w-full py-3 px-4 rounded-xl bg-gray-50 text-gray-600 text-sm border border-gray-100 mb-3 text-left">
+             <b>Demande d'annulation refusée.</b> ${_btEscapeHtml(eventData?.cancellation_note || "")}
+           </div>` : "") + `
            <button data-on-click="ouvrirModalAnnulationCtx()" class="w-full py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 bg-red-50 text-red-600 hover:bg-red-100 active:scale-95 border border-red-100">
              <span class="material-symbols-outlined text-[20px]">cancel</span>
              Annuler l'événement
@@ -941,11 +931,12 @@
          <p class="text-sm text-gray-500 font-medium">Gestion financière</p>
          ${dateInfo}
  
-         <div class="bg-green-50 p-6 rounded-3xl border border-green-100 my-6 relative overflow-hidden">
-           <p class="text-[10px] font-bold text-green-600 uppercase tracking-widest mb-1 relative z-10">Cagnotte NETTE disponible</p>
-           <p class="text-3xl font-black text-green-700 relative z-10">${cagnotteFormatee}</p>
-           ${!retraitOuvert && !isZero ? '<p class="text-xs text-amber-600 mt-2 font-medium relative z-10">⏳ Retrait possible 48 h après l\'événement' + (retraitOuvreLe ? ' (à partir du ' + retraitOuvreLe.toLocaleDateString('fr-FR') + ')' : '') + '</p>' : ''}
+         <div class="bg-green-50 p-6 rounded-3xl border border-green-100 mt-6 mb-4 relative overflow-hidden">
+           <p class="text-[10px] font-bold text-green-600 uppercase tracking-widest mb-1 relative z-10">Disponible au retrait</p>
+           <p class="text-3xl font-black text-green-700 relative z-10">${fcfa(dispo)}</p>
+           ${f.payout_opens_at && new Date(f.payout_opens_at) > now ? '<p class="text-xs text-amber-600 mt-2 font-medium relative z-10">⏳ Retrait possible à partir du ' + new Date(f.payout_opens_at).toLocaleDateString('fr-FR') + '</p>' : ''}
          </div>
+         ${blocMontants}
  
          ${eventData?.founder_offer ? `
          <div class="w-full py-3 px-4 rounded-xl bg-green-50 text-green-800 text-sm border border-green-100 mb-4 flex items-center gap-2">
@@ -958,6 +949,11 @@
            ${btnPaiementMessage}
          </button>
          
+         ${peutModifier ? `
+         <button data-on-click="ouvrirEditionEvenementCtx()" class="w-full py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 bg-gray-100 text-gray-800 hover:bg-gray-200 active:scale-95 border border-gray-200 mb-3">
+           <span class="material-symbols-outlined text-[20px]">edit_note</span>
+           Modifier l'événement
+         </button>` : ""}
          <button data-on-click="ouvrirPartageEvenement(${Number(eventId) || 0})" class="w-full py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 bg-blue-50 text-blue-700 hover:bg-blue-100 active:scale-95 border border-blue-100 mb-3">
            <span class="material-symbols-outlined text-[20px]">share</span>
            Partager l'événement
@@ -986,8 +982,11 @@
      if (window.currentPayoutModal) window.currentPayoutModal.remove();
  
      const eventData = window.lastOrganizerStats?.events?.find(e => e.id === eventId);
-     const brut = eventData ? eventData.revenue : 0;
-     const frais = brut - cagnotteNet;
+     const f = (eventData && eventData.finances) || {};
+     // Lot H1 : montants du serveur (avant : brut = places × prix, frais = brut − net, faux)
+     const brut = f.gross_fcfa || 0, frais = f.organizer_fee_fcfa || 0, deja = (f.paid_out_fcfa || 0) + (f.in_progress_fcfa || 0);
+     cagnotteNet = f.available_fcfa || 0;
+     const taux = eventData && eventData.founder_offer ? 0 : _btPct("organizer_pct", 7);
      const phone = user.orange_money || ""; // Préremplir avec son profil
  
      const modalContent = `
@@ -1001,9 +1000,13 @@
                      <span class="font-bold">${brut.toLocaleString("fr-FR")} FCFA</span>
                  </div>
                  <div class="flex justify-between text-sm text-red-500">
-                     <span>Frais GoEvent (${_btPct("organizer_pct", 7)}%)</span>
+                     <span>Commission GoEvent (${taux} %)</span>
                      <span class="font-bold">- ${frais.toLocaleString("fr-FR")} FCFA</span>
                  </div>
+                 ${deja ? `<div class="flex justify-between text-sm text-gray-600">
+                     <span>Déjà versé ou en cours</span>
+                     <span class="font-bold">- ${deja.toLocaleString("fr-FR")} FCFA</span>
+                 </div>` : ""}
                  <div class="w-full h-px bg-gray-200 my-2"></div>
                  <div class="flex justify-between text-lg text-green-700 font-black">
                      <span>Net à vous transférer</span>
@@ -2482,6 +2485,108 @@ function ouvrirModalPaiementCtx() {
   const g = window._orgGestion;
   if (g) ouvrirModalPaiement(g.eventId, g.cagnotte, g.eventTitle);
 }
+// ════════════════════════════════════════════════════════
+// MODIFIER UN ÉVÉNEMENT (lot H1) — PUT /events/{id}. Date et lieu figés dès la 1re vente
+// (le serveur refuse ; report = GoEvent). Catégories de billets non modifiables ici.
+// ════════════════════════════════════════════════════════
+let _orgCategories = null;
+async function orgCategories() {
+  if (!_orgCategories) {
+    try { _orgCategories = await btApi.get("/categories/all"); }
+    catch (e) { _orgCategories = ["Concert", "Sport", "Festival", "Cinéma", "Autre"]; }
+  }
+  return _orgCategories;
+}
+// Formulaire de création : les 23 catégories du serveur (avant : 5 en dur dans le HTML)
+document.addEventListener("DOMContentLoaded", async () => {
+  const sel = document.getElementById("ev-category");
+  if (!sel) return;
+  const cats = await orgCategories();
+  const cur = sel.value;
+  sel.innerHTML = cats.map((c) => `<option value="${_btEscapeHtml(c)}">${_btEscapeHtml(c)}</option>`).join("");
+  if (cats.indexOf(cur) >= 0) sel.value = cur;
+});
+function toLocalInput(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const pad = (n) => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
+}
+let _editCover = null;
+async function ouvrirEditionEvenement(eventId) {
+  const e = window.lastOrganizerStats?.events?.find((x) => x.id === eventId);
+  if (!e) return;
+  if (window.currentEditModal) window.currentEditModal.remove();
+  _editCover = null;
+  const cats = await orgCategories();
+  const fige = !!e.has_sales;
+  const esc = _btEscapeHtml;
+  const champ = "w-full p-3 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold focus:bg-white focus:border-primary outline-none";
+  const lab = (t) => `<label class="block text-[11px] font-black uppercase text-gray-500 tracking-widest mb-1 mt-3">${t}</label>`;
+  const modal = document.createElement("div");
+  modal.className = "fixed inset-0 bg-black/50 backdrop-blur-sm z-[60] flex items-center justify-center p-4";
+  modal.innerHTML = `
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 max-h-[90vh] overflow-y-auto relative shadow-2xl text-left">
+      <button data-on-click="closeClosest(this, '.fixed')" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600">
+        <span class="material-symbols-outlined">close</span>
+      </button>
+      <h3 class="text-xl font-black font-headline text-gray-900 mb-1">Modifier l'événement</h3>
+      ${fige ? `<p class="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-xl p-3 mt-2">Des billets sont vendus : la date et le lieu ne peuvent plus changer ici. Pour un report, contactez GoEvent (les acheteurs seront prévenus).</p>` : ""}
+      ${lab("Titre")}<input id="ed-title" maxlength="200" class="${champ}" value="${esc(e.title || "")}">
+      ${lab("Catégorie")}<select id="ed-category" class="${champ}">${cats.map((c) => `<option value="${esc(c)}" ${c === e.category ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+      ${lab("Date et heure")}<input id="ed-date" type="datetime-local" class="${champ}" value="${toLocalInput(e.event_date)}" ${fige ? "disabled" : ""}>
+      ${lab("Lieu")}<input id="ed-location" maxlength="100" class="${champ}" value="${esc(e.location || "")}" ${fige ? "disabled" : ""}>
+      ${lab("Places au total")}<input id="ed-seats" type="number" min="${Number(e.seats_sold) || 1}" class="${champ}" value="${Number(e.total_seats) || ""}">
+      <p class="text-[11px] text-gray-400 mt-1">${Number(e.seats_sold) || 0} déjà vendue(s) ou réservée(s).</p>
+      ${lab("Description")}<textarea id="ed-desc" rows="4" maxlength="5000" class="${champ}">${esc((e.description || "").replace(/<[^>]*>/g, ""))}</textarea>
+      ${lab("Nouvelle affiche (facultatif)")}<input id="ed-cover" type="file" accept="image/*" data-on-change="previewEditCover(event)" class="text-sm">
+      <p id="ed-err" class="text-xs text-red-600 min-h-4 mt-3"></p>
+      <button id="ed-save" data-on-click="soumettreEdition(${Number(eventId) || 0})" class="w-full py-4 rounded-xl font-bold bg-primary text-white active:scale-95 shadow-md mt-2">Enregistrer</button>
+    </div>`;
+  document.body.appendChild(modal);
+  window.currentEditModal = modal;
+}
+function ouvrirEditionEvenementCtx() {
+  const g = window._orgGestion;
+  if (g) ouvrirEditionEvenement(g.eventId);
+}
+function previewEditCover(ev) {
+  const file = ev.target.files[0];
+  _editCover = null;
+  if (!file) return;
+  btCompressImage(file, { maxWidth: 1600, maxHeight: 1600, targetBytes: 600 * 1024, skipBelow: 600 * 1024, maxBytes: 15 * 1024 * 1024 })
+    .then((d) => { _editCover = d; })
+    .catch((err) => { ev.target.value = ""; btToast(err.message || "Image illisible.", "error"); });
+}
+async function soumettreEdition(eventId) {
+  const e = window.lastOrganizerStats?.events?.find((x) => x.id === eventId);
+  if (!e) return;
+  const v = (id) => document.getElementById(id);
+  const body = {};
+  const title = v("ed-title").value.trim(), cat = v("ed-category").value, loc = v("ed-location").value.trim();
+  const seats = parseInt(v("ed-seats").value, 10), desc = v("ed-desc").value.trim();
+  if (title !== (e.title || "")) body.title = title;
+  if (cat !== e.category) body.category = cat;
+  if (!v("ed-date").disabled && v("ed-date").value && v("ed-date").value !== toLocalInput(e.event_date)) body.event_date = new Date(v("ed-date").value).toISOString();
+  if (!v("ed-location").disabled && loc !== (e.location || "")) body.location = loc;
+  if (seats && seats !== e.total_seats) body.total_seats = seats;
+  if (desc !== (e.description || "").replace(/<[^>]*>/g, "")) body.description = desc;
+  if (_editCover) body.cover_image_url = _editCover;
+  if (!Object.keys(body).length) { v("ed-err").textContent = "Aucune modification."; return; }
+  const btn = v("ed-save");
+  btn.disabled = true; btn.textContent = "Enregistrement…";
+  try {
+    await btApi.put("/events/" + eventId, body);
+    if (window.currentEditModal) window.currentEditModal.remove();
+    document.querySelectorAll(".fixed.inset-0").forEach((m) => m.remove());   // ferme aussi la gestion (données à jour)
+    btToast("Événement mis à jour.", "success");
+    loadOrganizerStats().catch(() => {});
+  } catch (err) {
+    v("ed-err").textContent = err.message || "Erreur lors de l'enregistrement.";
+    btn.disabled = false; btn.textContent = "Enregistrer";
+  }
+}
+
 function ouvrirModalAnnulationCtx() {
   const g = window._orgGestion;
   if (g) ouvrirModalAnnulation(g.eventId, g.eventTitle);
@@ -2494,6 +2599,8 @@ function copyPromoLinkById(id) {
 // Actions data-on-* de la page (docs/05, « Actions déclaratives »)
 window.BT_ACTIONS_LAZY = Object.assign(window.BT_ACTIONS_LAZY || {}, {
   addTierRow: () => addTierRow, clearSegmentFilter: () => clearSegmentFilter,
+  ouvrirEditionEvenementCtx: () => ouvrirEditionEvenementCtx, previewEditCover: () => previewEditCover,
+  soumettreEdition: () => soumettreEdition,
   closeShareModal: () => closeShareModal, confirmerPaiement: () => confirmerPaiement,
   copyPromoLinkById: () => copyPromoLinkById, copyShareLink: () => copyShareLink,
   debounceReloadAudience: () => debounceReloadAudience, deleteAgent: () => deleteAgent,

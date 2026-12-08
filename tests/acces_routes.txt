@@ -9,6 +9,7 @@ DELETE  /admin/ads/slides/{slide_id}                                 equipe:cm,d
 PATCH   /admin/ads/slides/{slide_id}                                 equipe:cm,designer
 GET     /admin/cancellations                                         admin
 POST    /admin/cancellations/{request_id}/approve                    admin
+POST    /admin/cancellations/{request_id}/reject                     admin
 GET     /admin/cms/faq                                               equipe:cm
 POST    /admin/cms/faq                                               equipe:cm
 POST    /admin/cms/faq/import                                        equipe:cm

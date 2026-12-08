@@ -118,3 +118,70 @@ def controle_retrait(db: Session, event, exclude_id: int | None = None) -> tuple
     if dispo <= 0:
         return 0.0, "Vous avez déjà retiré la totalité de votre cagnotte."
     return dispo, None
+
+
+def finances(db: Session, events, annules=frozenset()) -> dict:
+    """Montants d'un ou plusieurs événements pour le tableau de bord organisateur (lot H1), en
+    3 requêtes groupées. Mêmes règles que controle_retrait (le serveur tranche toujours à la
+    demande et à la validation ; ceci informe).
+    Avant : brut = seats_sold × prix (réservations en attente et billets gratuits comptés,
+    catégories et promos ignorées), « frais 7 % » = brut − net (faux, parfois négatif),
+    net = cagnotte totale même après un retrait."""
+    ids = [e.id for e in events]
+    if not ids:
+        return {}
+    ventes = {eid: (float(b or 0), float(n or 0), int(c or 0)) for eid, b, n, c in db.query(
+        Ticket.event_id, func.sum(Payment.base_price), func.sum(Payment.organizer_amount), func.count(Payment.id),
+    ).join(Ticket, Payment.ticket_id == Ticket.id).filter(
+        Ticket.event_id.in_(ids), Payment.status == "completed",
+        or_(Ticket.payment_method.is_(None), Ticket.payment_method.notin_(("cash", "gratuit"))),
+    ).group_by(Ticket.event_id).all()}
+    billets = {}
+    for eid, st, meth, n in db.query(Ticket.event_id, Ticket.payment_status, Ticket.payment_method,
+                                     func.count(Ticket.id)).filter(Ticket.event_id.in_(ids)).group_by(
+            Ticket.event_id, Ticket.payment_status, Ticket.payment_method).all():
+        b = billets.setdefault(eid, {"payants": 0, "gratuits": 0, "en_paiement": 0})
+        if st in ("paye", "paye_cash"):
+            b["gratuits" if meth == "gratuit" else "payants"] += n
+        elif st == "en_attente_om":
+            b["en_paiement"] += n
+    retraits = {}
+    for eid, st, total in db.query(PayoutRequest.event_id, PayoutRequest.status, func.sum(PayoutRequest.amount)).filter(
+            PayoutRequest.event_id.in_(ids)).group_by(PayoutRequest.event_id, PayoutRequest.status).all():
+        retraits.setdefault(eid, {})[st] = montant_fini(total) or 0.0
+
+    now = datetime.utcnow()
+    out = {}
+    for e in events:
+        brut, net, n_pay = ventes.get(e.id, (0.0, 0.0, 0))
+        r = retraits.get(e.id, {})
+        verse = r.get("paye", 0.0)
+        en_cours = r.get("en_attente", 0.0) + r.get("en_cours", 0.0)
+        dispo = max(0.0, math.floor(net - verse - en_cours))
+        ouvre = retrait_ouvert_le(e)
+        if e.id in annules:
+            motif = "Événement annulé : les fonds servent aux remboursements."
+        elif ouvre is None:
+            motif = "Date de l'événement inconnue."
+        elif now < ouvre:
+            motif = "Retrait possible %d h après l'événement." % PAYOUT_DELAY_HOURS
+        elif en_cours > 0:
+            motif = "Une demande de retrait est en cours de traitement."
+        elif dispo <= 0:
+            motif = "Rien à retirer pour le moment."
+        else:
+            motif = None
+        out[e.id] = {
+            "gross_fcfa": round(brut),                   # prix des billets payés (promo déduite, hors frais acheteur)
+            "organizer_fee_fcfa": round(brut - net),     # commission organisateur réellement retenue
+            "net_fcfa": round(net),                      # cagnotte : part de l'organisateur
+            "paid_out_fcfa": round(verse),
+            "in_progress_fcfa": round(en_cours),
+            "available_fcfa": int(dispo),
+            "payout_opens_at": ouvre.isoformat() + "Z" if ouvre else None,
+            "payout_blocked_reason": motif,              # None = demande possible
+            "tickets_paid": billets.get(e.id, {}).get("payants", 0),
+            "tickets_free": billets.get(e.id, {}).get("gratuits", 0),
+            "tickets_pending": billets.get(e.id, {}).get("en_paiement", 0),
+        }
+    return out

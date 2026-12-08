@@ -299,6 +299,24 @@ comme entré, et retourne un feedback visuel et sonore. La route
 `GET /tickets/scan/stats/{event_id}` est interrogée toutes les 30 secondes
 pour afficher l'affluence temps réel.
 
+**Billets hors ligne (lot G, `core/ticket_scan.py`)** : la réponse du scan
+donne la catégorie (`tier_name`), les personnes par billet (`per_ticket`),
+« Pour : … » (`holder`) et l'acheteur. Le scanner tente le réseau 5 s ; sans
+réponse, il contrôle sur la liste du téléphone :
+- `GET /tickets/offline/{event_id}` (agent de l'événement ou organisateur
+  propriétaire, 10/min, `no-store`) : billets `paye`/`paye_cash` avec id,
+  **empreinte SHA-256 du QR** (jamais le QR), catégorie, personnes, nom
+  affiché, déjà entré. Rafraîchie toutes les 5 min en ligne, effacée du
+  téléphone 48 h après l'événement et à la déconnexion.
+- `POST /tickets/scan/sync` : entrées en file (`uuid`, `i`, `h`, `at`),
+  idempotentes par `client_uuid` (table `ticket_scans`, aussi remplie par
+  le scan en ligne : une tentative dont la réponse s'est perdue n'est
+  jamais un conflit). Billet déjà entré ailleurs ou non valable → ligne
+  `conflict`, jamais une 2e entrée. Journal `ticket_offline_sync`.
+- Limite connue : un billet acheté ou renvoyé (nouveau QR) après le dernier
+  téléchargement de la liste est refusé hors ligne ; l'ancien QR d'un
+  billet renvoyé reste accepté hors ligne jusqu'à l'actualisation.
+
 ### Flux 5 : Contenu éditable du site (back-office CMS)
 
 Les textes, images et liens des pages publiques sont modifiables depuis

@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import List, Optional
 from pydantic import BaseModel, Field
 
 
@@ -21,6 +21,19 @@ class ScanTicket(BaseModel):
     client_uuid: Optional[str] = Field(None, max_length=40)
     # invitations à séances : l'agent a accepté le retour d'une personne déjà entrée dans la séance
     reentry: bool = False
+
+
+class TicketSyncItem(BaseModel):
+    """Entrée faite hors ligne (lot G) : billet (id + empreinte du QR lu), heure du téléphone."""
+    uuid: str = Field(..., max_length=40)
+    i: int
+    h: str = Field(..., max_length=64)
+    at: Optional[str] = Field(None, max_length=40)
+
+
+class TicketSyncIn(BaseModel):
+    device_id: Optional[str] = Field(None, max_length=64)
+    items: List[TicketSyncItem] = Field(..., max_length=500)
 
 
 class CashReservation(BaseModel):

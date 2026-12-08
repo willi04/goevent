@@ -19,13 +19,14 @@ from models.invitation import PrivateEventSettings, EventGuest, GuestCheckin, In
 from models.invitation_catalog import InvFormula, InvPack, InvOption, InvDiscountCode, InvCatalogLog
 from models.invitation_quote import InvitationQuote, InvitationQuoteCounter
 from models.founder import FounderOffer
+from models.ticket_scan import TicketScan
 
 
 __all__ = [
     "Base",
     "User", "SecurityLog", "PasswordReset",
     "AuthSession", "AuthRefreshToken", "AuthRevocation",
-    "Event", "Ticket", "FounderOffer",
+    "Event", "Ticket", "FounderOffer", "TicketScan",
     "Payment", "PayoutRequest", "JobLease",
     "Favorite", "Follower", "Feedback",
     "PartnerRequest", "CancellationRequest",

@@ -248,10 +248,12 @@ POST    /promo-codes/validate                                        public
 POST    /scan                                                        connecte
 GET     /ticket/view                                                 public
 GET     /tickets/my                                                  connecte
+GET     /tickets/offline/{event_id}                                  connecte
 GET     /tickets/paid                                                connecte
 POST    /tickets/reserve-cash                                        connecte
 POST    /tickets/reserve-free                                        connecte
 GET     /tickets/scan/stats/{event_id}                               connecte
+POST    /tickets/scan/sync                                           connecte
 PATCH   /tickets/{ticket_id}/holder                                  connecte
 POST    /tickets/{ticket_id}/reissue                                 connecte
 POST    /tickets/{ticket_id}/shared                                  connecte

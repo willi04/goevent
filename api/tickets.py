@@ -27,7 +27,10 @@ from models.event import Event
 from models.ticket import Ticket
 from models.user import User
 from models.promo import PromoUsage
-from schemas.ticket import ScanTicket, CashReservation, HolderIn
+from schemas.ticket import ScanTicket, CashReservation, HolderIn, TicketSyncIn
+from models.ticket_scan import TicketScan
+from core.ticket_scan import cid as scan_cid, details as scan_details, liste_hors_ligne as offline_list, synchroniser as sync_offline
+from fastapi.responses import JSONResponse
 from utils.slugs import event_id_to_slug
 
 router = APIRouter()
@@ -310,6 +313,15 @@ def valider_billet(request: Request, data: ScanTicket, db: Session = Depends(get
                            f"Scan refusé ticket {ticket.id} (event {ticket.event_id})")
         raise HTTPException(403, "Ce billet appartient à un autre événement.")
 
+    info = scan_details(ticket, ticket.event)   # lot G : catégorie, personnes, « Pour : … »
+    cid = scan_cid(data.client_uuid)
+    # Même tentative renvoyée (réponse perdue, réseau lent) : déjà enregistrée, pas « DÉJÀ UTILISÉ »
+    if cid and ticket.is_used and db.query(TicketScan.id).filter(
+            TicketScan.client_uuid == cid, TicketScan.ticket_id == ticket.id).first():
+        return dict(info, valid=True, duplicate=True, requires_cash_payment=False,
+                    message=f"Validé ! {info['name']} peut entrer.", event=ticket.event.title,
+                    payment_method=ticket.payment_method or "online")
+
     if ticket.is_used:
         date_used = ticket.used_at.strftime("%H:%M:%S") if ticket.used_at else "?"
         raise HTTPException(status_code=400, detail=f"Alerte : Billet DÉJÀ UTILISÉ à {date_used} !")
@@ -320,17 +332,48 @@ def valider_billet(request: Request, data: ScanTicket, db: Session = Depends(get
     try:
         ticket.is_used = True
         ticket.used_at = datetime.utcnow()
+        db.add(TicketScan(ticket_id=ticket.id, event_id=ticket.event_id, client_uuid=cid,
+                          by_user_id=current_user.id, source="online"))
         db.commit()
-        return {
-            "valid": True,
-            "requires_cash_payment": False,
-            "message": f"Validé ! {ticket.owner.full_name} peut entrer.",
-            "event": ticket.event.title,
-            "payment_method": ticket.payment_method or "online",
-        }
+        return dict(info, valid=True, requires_cash_payment=False,
+                    message=f"Validé ! {info['name']} peut entrer.", event=ticket.event.title,
+                    payment_method=ticket.payment_method or "online")
     except Exception:
         db.rollback()
         raise HTTPException(status_code=500, detail="Erreur interne lors de la sauvegarde.")
+
+
+# ── HORS LIGNE (lot G) : liste d'empreintes + synchronisation ──────────
+def _scanner_public_event(db: Session, event_id: int, user: User) -> Event:
+    ev = db.query(Event).filter(Event.id == event_id).first()
+    if not ev or not _can_operate_event(user, ev):
+        raise HTTPException(403, "Accès réservé aux agents de cet événement.")
+    if ev.visibility != "public":
+        raise HTTPException(400, "Événement privé : liste des invitations.")
+    return ev
+
+
+@router.get("/tickets/offline/{event_id}")
+@limiter.limit("10/minute", key_func=user_key)
+def tickets_offline_list(request: Request, event_id: int, db: Session = Depends(get_db),
+                         current_user: User = Depends(get_current_user)):
+    """Billets valables de l'événement pour le contrôle hors ligne : empreinte SHA-256 du QR,
+    jamais le QR. Effacée du téléphone 48 h après l'événement et à la déconnexion."""
+    ev = _scanner_public_event(db, event_id, current_user)
+    data = offline_list(db, ev)
+    log_security_event(db, "ticket_offline_list", request, current_user.id,
+                       "event %d : %d billet(s)" % (ev.id, len(data["tickets"])))
+    return JSONResponse(data, headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
+
+
+@router.post("/tickets/scan/sync")
+@limiter.limit("30/minute", key_func=user_key)
+def tickets_offline_sync(request: Request, data: TicketSyncIn, db: Session = Depends(get_db),
+                         current_user: User = Depends(get_current_user)):
+    if current_user.role not in ("agent", "organizer", "organisation"):
+        raise HTTPException(403, "Accès refusé. Réservé aux contrôleurs.")
+    return {"results": sync_offline(db, current_user, data.device_id, [i.model_dump() for i in data.items],
+                                    _can_operate_event, request)}
 
 
 @router.get("/tickets/scan/stats/{event_id}")

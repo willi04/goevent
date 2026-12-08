@@ -39,6 +39,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
   if (isPrivateEvent) initOffline();
+  else if (currentEventId) initTicketOffline();   // lot G : billets contrôlables hors ligne
 
   // Lancer les stats temps réel si on a un event_id
   if (currentEventId) {
@@ -250,6 +251,7 @@ async function onScanSuccess(decodedText, decodedResult) {
   const m = INV_RE.exec(decodedText || "");
   lastScan = { text: decodedText, token: m ? m[1] : null, uuid: newUuid() };
   if (lastScan.token && isPrivateEvent) return scanInvitation(null);
+  if (!lastScan.token && !isPrivateEvent) return scanTicket();
   try {
     const response = await btApi.post("/scan", { qr_data: decodedText, client_uuid: lastScan.uuid });
     if (response && response.needs_count) {
@@ -336,6 +338,7 @@ function setNet(online) {
   label.textContent = online ? "En ligne" : "Hors ligne : contrôle sur la liste du téléphone";
 }
 function renderOfflineInfo() {
+  if (!isPrivateEvent) return renderTicketOffline();
   const list = lsGet(listKey(), null), q = lsGet(queueKey(), []);
   const info = document.getElementById("offline-info"), sync = document.getElementById("sync-info");
   const cs = curSession(list);
@@ -360,7 +363,8 @@ function updateLocalStats() {
 function purgeExpiredLists() {
   // Données d'invités sur le téléphone : effacées 48 h après l'événement
   try {
-    Object.keys(localStorage).filter((k) => k.indexOf("goevent_offline_list:") === 0).forEach((k) => {
+    Object.keys(localStorage).filter((k) => k.indexOf("goevent_offline_list:") === 0 ||
+                                            k.indexOf("goevent_offline_tlist:") === 0).forEach((k) => {
       const l = lsGet(k, null);
       const end = l && l.event && (l.event.ends || l.event.date);
       if (end && Date.now() > new Date(end + (/[zZ]|[+-]\d\d:?\d\d$/.test(end) ? "" : "Z")).getTime() + 48 * 3600 * 1000) {
@@ -371,7 +375,8 @@ function purgeExpiredLists() {
   } catch (e) { /* stockage indisponible */ }
 }
 async function refreshOfflineList(manual) {
-  if (!isPrivateEvent || !currentEventId) return;
+  if (!isPrivateEvent) return refreshTicketList(manual);
+  if (!currentEventId) return;
   try {
     await syncQueue();
     const data = await withTimeout(btApi.get(`/invitations/offline/${currentEventId}`), 15000);
@@ -664,6 +669,134 @@ function initOffline() {
   setInterval(() => refreshOfflineList(false), 5 * 60000);
 }
 
+// ════════════════════════════════════════════════════════
+// BILLETS HORS LIGNE (lot G) — liste d'empreintes SHA-256 des QR + file de synchro.
+// En ligne d'abord (5 s) ; sans réseau, contrôle sur la liste du téléphone.
+// ════════════════════════════════════════════════════════
+const tlistKey = () => "goevent_offline_tlist:" + currentEventId;
+const tqueueKey = () => "goevent_offline_tqueue:" + currentEventId;
+function ticketDetail(r) {
+  const parts = [];
+  if (r.tier_name) parts.push(r.tier_name);
+  if (r.per_ticket > 1) parts.push(r.per_ticket + " personnes");
+  if (r.holder) parts.push("Pour : " + r.holder);
+  return parts.join(" · ");
+}
+function markTicketLocal(ticketId) {
+  const list = lsGet(tlistKey(), null);
+  const t = ticketId && list && list.tickets.find((x) => x.i === ticketId);
+  if (t && !t.u) { t.u = true; lsSet(tlistKey(), list); }
+}
+async function scanTicket() {
+  try {
+    const r = await withTimeout(btApi.post("/scan", { qr_data: lastScan.text, client_uuid: lastScan.uuid }), ONLINE_TIMEOUT_MS);
+    setNet(true);
+    if (r && r.valid) {
+      markTicketLocal(r.ticket_id);
+      showResult("ok", r.duplicate ? "DÉJÀ ENREGISTRÉ" : "ACCÈS AUTORISÉ", r.name || "Client vérifié", ticketDetail(r), r.event || "Événement");
+    }
+  } catch (e) {
+    if (isNetworkError(e)) { setNet(false); return scanTicketOffline(); }
+    showResult("bad", "REFUSÉ", "Billet Invalide", "", "", e.message || e.detail || "Ce QR Code n'est pas reconnu.");
+  }
+}
+async function scanTicketOffline() {
+  const list = lsGet(tlistKey(), null);
+  if (!list) {
+    return showResult("bad", "HORS LIGNE", "Liste non disponible", "", "",
+      "Pas de réseau et la liste hors ligne n'a pas été téléchargée. Reconnectez-vous puis « Actualiser la liste ».");
+  }
+  let h;
+  try { h = await sha256hex(lastScan.text || ""); }
+  catch (e) { return showResult("bad", "HORS LIGNE", "Contrôle impossible", "", "", "Navigateur non compatible avec le contrôle hors ligne."); }
+  const label = (list.event && list.event.title ? list.event.title : "") + " · hors ligne";
+  const t = list.tickets.find((x) => x.h === h);
+  const heure = new Date(list.saved_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  if (!t) return showResult("bad", "REFUSÉ", "Billet introuvable", "", label,
+    "Absent de la liste du téléphone (" + heure + "). Billet acheté ou renvoyé depuis : vérifiez au retour du réseau.");
+  const info = { tier_name: t.t, per_ticket: t.p };
+  if (t.u) return showResult("bad", "REFUSÉ", t.n, ticketDetail(info), label, "Billet DÉJÀ UTILISÉ.");
+  t.u = true;
+  lsSet(tlistKey(), list);
+  const q = lsGet(tqueueKey(), []);
+  q.push({ uuid: lastScan.uuid, i: t.i, h, at: new Date().toISOString() });
+  lsSet(tqueueKey(), q);
+  renderTicketOffline();
+  showResult("ok", "ACCÈS AUTORISÉ", t.n, ticketDetail(info), label);
+}
+let tsyncing = false;
+async function syncTicketQueue() {
+  if (tsyncing || !currentEventId) return;
+  const q = lsGet(tqueueKey(), []);
+  if (!q.length) return;
+  tsyncing = true;
+  try {
+    const items = q.slice(0, 200).map((it) => ({ uuid: it.uuid, i: it.i, h: it.h, at: it.at }));
+    const res = await withTimeout(btApi.post("/tickets/scan/sync", { device_id: deviceId(), items }), 15000);
+    if (!res) return;
+    const done = {};
+    let conflicts = 0;
+    res.results.forEach((r) => { done[r.uuid] = true; if (r.status === "conflict") conflicts++; });
+    lsSet(tqueueKey(), lsGet(tqueueKey(), []).filter((it) => !done[it.uuid]));
+    setNet(true);
+    if (conflicts) btToast(`${conflicts} billet(s) déjà utilisé(s) sur un autre téléphone : signalé(s) à l'organisateur.`, "info");
+  } catch (e) {
+    if (isNetworkError(e)) setNet(false);
+  } finally {
+    tsyncing = false;
+    renderTicketOffline();
+  }
+}
+async function refreshTicketList(manual) {
+  if (!currentEventId) return;
+  try {
+    await syncTicketQueue();
+    const data = await withTimeout(btApi.get(`/tickets/offline/${currentEventId}`), 15000);
+    if (!data) return;
+    // Entrées encore en file (pas synchronisées) : restent « entrées » sur le téléphone
+    const pending = {};
+    lsGet(tqueueKey(), []).forEach((it) => { pending[it.i] = true; });
+    data.tickets.forEach((t) => { if (pending[t.i]) t.u = true; });
+    data.saved_at = Date.now();
+    if (!lsSet(tlistKey(), data)) btToast("Stockage du téléphone plein : liste hors ligne non enregistrée.", "error");
+    setNet(true);
+    if (manual) btToast(`Liste hors ligne à jour (${data.tickets.length} billets).`, "success");
+  } catch (e) {
+    if (isNetworkError(e)) setNet(false);
+    else if (manual) btToast(e.message || "Liste indisponible", "error");
+  }
+  renderTicketOffline();
+}
+function renderTicketOffline() {
+  const list = lsGet(tlistKey(), null), q = lsGet(tqueueKey(), []);
+  const info = document.getElementById("offline-info"), sync = document.getElementById("sync-info");
+  if (info) info.textContent = list
+    ? `Liste hors ligne : ${list.tickets.length} billets · ${new Date(list.saved_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`
+    : "Liste hors ligne : non téléchargée";
+  if (sync) { sync.textContent = q.length ? `${q.length} entrée(s) à synchroniser` : ""; sync.classList.toggle("hidden", !q.length); }
+  const offline = !navigator.onLine || document.getElementById("net-label").textContent.startsWith("Hors");
+  if (offline && list) {
+    const entered = list.tickets.filter((t) => t.u).length, expected = list.tickets.length;
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    set("stat-entered", entered.toLocaleString("fr-FR"));
+    set("stat-expected", expected.toLocaleString("fr-FR"));
+    set("stat-remaining", Math.max(0, expected - entered).toLocaleString("fr-FR"));
+    set("stat-rate", (expected ? Math.round(entered / expected * 100) : 0) + "%");
+  }
+}
+function initTicketOffline() {
+  document.getElementById("offline-panel").classList.remove("hidden");
+  const manual = document.getElementById("btn-manual");
+  if (manual) manual.classList.add("hidden");   // recherche par nom : invitations seulement
+  purgeExpiredLists();
+  renderTicketOffline();
+  refreshTicketList(false);
+  window.addEventListener("online", () => { setNet(true); syncTicketQueue().then(() => refreshTicketList(false)); });
+  window.addEventListener("offline", () => { setNet(false); renderTicketOffline(); });
+  setInterval(syncTicketQueue, 30000);
+  setInterval(() => refreshTicketList(false), 5 * 60000);
+}
+
 function relancerScanner() {
   document.getElementById("scan-result").classList.add("hidden");
   document.getElementById("scan-result").classList.remove("flex");
@@ -673,6 +806,7 @@ function relancerScanner() {
   // Refresh immédiat des stats après scan (sans attendre les 30s)
   if (typeof loadScanStats === "function") loadScanStats();
   if (isPrivateEvent) syncQueue();
+  else syncTicketQueue();
 }
 function onScanFailure(error) {
   // Cette fonction tourne en boucle tant qu'aucun QR code n'est trouvé.
@@ -707,7 +841,7 @@ async function logoutAgent() {
   
   // Données d'invités stockées pour le hors ligne : effacées à la déconnexion
   try {
-    if (lsGet(queueKey(), []).length && !confirm("Des entrées hors ligne ne sont pas encore synchronisées. Quitter quand même ?")) return;
+    if ((lsGet(queueKey(), []).length || lsGet(tqueueKey(), []).length) && !confirm("Des entrées hors ligne ne sont pas encore synchronisées. Quitter quand même ?")) return;
     Object.keys(localStorage).filter((k) => k.indexOf("goevent_offline_") === 0).forEach((k) => localStorage.removeItem(k));
   } catch (e) { /* stockage indisponible */ }
   // 🔒 TOUJOURS effacer le token et rediriger

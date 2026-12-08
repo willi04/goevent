@@ -366,6 +366,15 @@ payant) ; déplacement vers un autre événement seulement si l'ancien n'a
 rien vendu ou a été annulé. Le taux est figé dans chaque paiement :
 retirer l'offre ne change pas les ventes faites.
 
+### `ticket_scans` (entrées billetterie, lot G)
+
+Une ligne par entrée validée ou en conflit : `ticket_id`, `event_id`,
+`client_uuid` (unique : idempotence du scan renvoyé et de la synchro hors
+ligne), `scanned_at` (heure du téléphone hors ligne), `synced_at`,
+`by_user_id`, `device_id`, `source` (`online` | `offline`), `conflict`,
+`reason`. `tickets.is_used` / `used_at` restent la vérité de l'entrée ;
+cette table est le journal (et la trace des conflits entre téléphones).
+
 ### `commissions`
 
 Commissions dues à l'équipe interne. Alimentée depuis le lot 4.5 par

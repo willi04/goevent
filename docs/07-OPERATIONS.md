@@ -444,6 +444,18 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
 - **Catégories** : liste fermée dans `core/event_categories.py` ; ajouter une
   catégorie = l'ajouter à `CATEGORIES` (et au formulaire organisateur).
 
+## Contrôle des billets hors ligne (lot G)
+
+- **Avant les portes** : chaque agent ouvre le scanner EN LIGNE (la liste
+  des billets se télécharge, « Liste hors ligne : N billets · HH:MM »), puis
+  « Actualiser la liste » juste avant l'ouverture.
+- **Sans réseau** : le scanner bascule seul (pastille rouge). Les entrées
+  partent dès le retour du réseau (toutes les 30 s). Ne pas se déconnecter
+  tant que « N entrée(s) à synchroniser » est affiché.
+- **Conflits** (même billet sur deux téléphones hors ligne) :
+  `SELECT * FROM ticket_scans WHERE conflict ORDER BY synced_at DESC;`
+- Journaux : `ticket_offline_list`, `ticket_offline_sync`.
+
 ## Offre fondateurs (lot D)
 
 - **Accorder** : back-office → Événements → carte de l'événement →

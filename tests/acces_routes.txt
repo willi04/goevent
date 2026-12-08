@@ -190,6 +190,7 @@ GET     /events/by-slug/{slug}                                       public
 DELETE  /events/{event_id}                                           organisateur
 GET     /events/{event_id}                                           public
 PUT     /events/{event_id}                                           organisateur
+GET     /events/{event_id}/cover.jpg                                 public
 GET     /events/{event_id}/related                                   public
 GET     /faq                                                         public
 GET     /favorites                                                   connecte

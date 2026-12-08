@@ -5,6 +5,7 @@ en dicts JSON propres et légers pour le frontend.
 """
 from datetime import timezone
 
+from core.event_covers import url_publique
 from utils.slugs import event_id_to_slug
 
 
@@ -51,7 +52,8 @@ def _event_dict(e, include_organizer=True, is_boosted=False):
         "seats_available": e.total_seats - e.seats_sold,
         "seats_sold": e.seats_sold,
         "is_sold_out": e.seats_sold >= e.total_seats,
-        "cover_image_url": e.cover_image_url,
+        # Adresse versionnée de l'affiche, jamais l'image elle-même (lot E, core/event_covers)
+        "cover_image_url": url_publique(e),
         "is_active": e.is_active,
         "is_demo": bool(getattr(e, "is_demo", False)),
         "organizer": organizer_name,

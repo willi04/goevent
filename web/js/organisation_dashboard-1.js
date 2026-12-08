@@ -257,13 +257,21 @@
        event.target.value = "";
        return;
      }
-     const reader = new FileReader();
-     reader.onload = function (e) {
-       img.src = e.target.result;
-       uploadedImageBase64 = e.target.result;
-       container.classList.remove("hidden");
-     };
-     reader.readAsDataURL(file);
+     // Lot E : compressée dans le navigateur (≤ 1600 px, ≤ 600 Ko) avant l'envoi ; le serveur
+     // la contrôle et la ré-encode ensuite. Avant : photo brute du téléphone (3 à 6 Mo).
+     btCompressImage(file, { maxWidth: 1600, maxHeight: 1600, targetBytes: 600 * 1024,
+                             skipBelow: 600 * 1024, maxBytes: 15 * 1024 * 1024 })
+       .then(function (dataUrl) {
+         img.src = dataUrl;
+         uploadedImageBase64 = dataUrl;
+         container.classList.remove("hidden");
+       })
+       .catch(function (err) {
+         if (typeof btToast === "function") btToast(err.message || "Image illisible.", "error");
+         event.target.value = "";
+         uploadedImageBase64 = "";
+         container.classList.add("hidden");
+       });
    } else {
      container.classList.add("hidden");
      uploadedImageBase64 = "";

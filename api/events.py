@@ -6,7 +6,7 @@ mes événements (organisateur), récupération par slug.
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import or_, func
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,7 @@ from models.user import User
 from schemas.event import EventCreate, EventUpdate
 from core.event_categories import CATEGORIES, canonical, variants
 from core.event_query import exemples_masques, like, organisateur_actif, window
+from core.event_covers import est_integree, normaliser as normaliser_affiche, octets as affiche_octets, version as affiche_version
 from utils.serializers import _event_dict
 
 router = APIRouter()
@@ -245,6 +246,22 @@ def get_event_by_slug(slug: str, db: Session = Depends(get_db)):
     return _event_dict(event)
 
 
+@router.get("/events/{event_id}/cover.jpg")
+def event_cover(event_id: int, v: Optional[str] = Query(None, max_length=32), db: Session = Depends(get_db)):
+    """Affiche d'un événement public (lot E). Adresse versionnée (?v=) : immuable, gardée par le
+    navigateur et Cloudflare ; sans version ou version périmée : 10 min."""
+    row = db.query(Event.cover_image_url).filter(Event.id == event_id, Event.visibility == "public").first()
+    if not row or not est_integree(row[0]):
+        raise HTTPException(404, "Affiche introuvable")
+    img = affiche_octets(row[0])
+    if not img:
+        raise HTTPException(404, "Affiche introuvable")
+    ver = affiche_version(row[0])
+    cache = "public, max-age=31536000, immutable" if v == ver else "public, max-age=600"
+    return Response(img[0], media_type=img[1], headers={
+        "Cache-Control": cache, "ETag": '"%s"' % ver, "X-Content-Type-Options": "nosniff"})
+
+
 @router.get("/events/{event_id}")
 def get_event(event_id: int, db: Session = Depends(get_db)):
     # Un événement privé n'est pas lisible par énumération d'id (titre, lieu, date d'un mariage…)
@@ -265,7 +282,9 @@ def create_event(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_organizer),
 ):
-    event = Event(**data.model_dump(), organizer_id=current_user.id)
+    champs = data.model_dump()
+    champs["cover_image_url"] = normaliser_affiche(champs.get("cover_image_url"))   # 400 si refusée
+    event = Event(**champs, organizer_id=current_user.id)
     db.add(event)
     db.commit()
     db.refresh(event)
@@ -304,6 +323,8 @@ def update_event(
         raise HTTPException(409, "Événement commencé ou terminé : modification impossible.")
 
     changes = data.model_dump(exclude_none=True)
+    if "cover_image_url" in changes:   # image envoyée : contrôlée et ré-encodée (lot E)
+        changes["cover_image_url"] = normaliser_affiche(changes["cover_image_url"])
     if "event_date" in changes:   # validateur : UTC aware → colonne en UTC naïf
         changes["event_date"] = changes["event_date"].astimezone(timezone.utc).replace(tzinfo=None)
     changes = {k: v for k, v in changes.items() if getattr(event, k) != v}

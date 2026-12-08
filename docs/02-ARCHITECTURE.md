@@ -539,6 +539,15 @@ Les textes, images et liens des pages publiques sont modifiables depuis
   description, catégorie, affiche et places (≥ vendues) restent modifiables.
   Journal `event_updated`. `DELETE /events/{id}` refusé s'il y a des
   billets vendus (409 : passer par l'annulation), sinon `event_unpublished`.
+- **Affiches** (lot E, `core/event_covers.py`) : image envoyée → contrôlée et
+  ré-encodée en JPEG par le serveur (POST/PUT `/events`), compressée avant
+  dans le navigateur (`btCompressImage`, ≤ 1600 px). Les réponses JSON ne
+  contiennent jamais l'image : `cover_image_url` vaut
+  `PUBLIC_API_URL/events/{id}/cover.jpg?v=<empreinte>` (route publique,
+  événements publics seulement, `Cache-Control: immutable` si la version
+  correspond, sinon 10 min ; 64 images décodées gardées en mémoire). Une URL
+  https externe est renvoyée telle quelle. L'aperçu de partage
+  (`web/api/og-event.js`) utilise désormais cette adresse.
 - **Organisateur désactivé** (`core/event_query.organisateur_actif`) : ses
   événements ne sont plus listés (`/events`, `/categories`, `/related`,
   `/events/by-slug`), ni vendus (`lock_event_for_booking`) ;

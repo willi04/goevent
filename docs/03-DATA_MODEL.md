@@ -135,8 +135,13 @@ Colonnes essentielles :
   `EXEMPLES_MASQUES_A` (défaut 6, variable Render) vrais événements publics
   à venir (`core/event_query.exemples_masques`, cache 60 s). Jamais posé par
   l'API : script `scripts/2026-12-09_lot_c_exemples.sql`.
-- `cover_image_url` : image de couverture stockée en base64 directement
-  dans la colonne (migration vers CDN Cloudinary prévue).
+- `cover_image_url` : URL https externe, ou image envoyée par l'organisateur
+  stockée en data URL **JPEG ré-encodé** (lot E : `core/event_covers.normaliser`
+  → Pillow, JPEG/PNG/WebP, 4 Mo et 30 Mpx max, plus grand côté 1600 px,
+  métadonnées retirées). Jamais renvoyée telle quelle par l'API : les
+  réponses portent `…/events/{id}/cover.jpg?v=<empreinte>` (immuable, cache
+  navigateur et Cloudflare). Migration vers un stockage objet (R2) quand le
+  volume le justifiera.
 
 ⚠️ **Invariant critique** : `seats_sold` représente les places
 **réservées OU payées**. Le compteur est incrémenté dès l'intention

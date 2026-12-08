@@ -121,6 +121,12 @@ class EventUpdate(BaseModel):
     total_seats: Optional[int] = Field(None, ge=1, le=100000)
     cover_image_url: Optional[str] = None
 
+    @field_validator("event_date")
+    @classmethod
+    def validate_date(cls, v):
+        # Avant : aucune borne → date reculée dans le passé, retrait demandé aussitôt (délai de 48 h contourné)
+        return EventCreate.validate_date(v) if v is not None else v
+
     @field_validator("description")
     @classmethod
     def sanitize_description(cls, v):
@@ -135,3 +141,32 @@ class EventUpdate(BaseModel):
     @classmethod
     def validate_category(cls, v):
         return _clean_category(v)
+
+
+class EventRescheduleIn(BaseModel):
+    """Report (ou changement de lieu) décidé par l'équipe : seul chemin pour changer la date ou le
+    lieu d'un événement qui a des billets vendus. Les acheteurs sont prévenus (politique § 2.2)."""
+    event_date: datetime
+    location: Optional[str] = Field(None, min_length=2, max_length=100)
+    reason: str = Field(..., min_length=5, max_length=300)
+    notify_buyers: bool = True
+
+    @field_validator("event_date")
+    @classmethod
+    def validate_date(cls, v):
+        return EventCreate.validate_date(v)
+
+    @field_validator("location")
+    @classmethod
+    def clean_location(cls, v):
+        if v is None:
+            return v
+        v = " ".join("".join(ch for ch in v if ord(ch) >= 32).split())
+        if len(v) < 2:
+            raise ValueError("Lieu trop court")
+        return v
+
+    @field_validator("reason")
+    @classmethod
+    def clean_reason(cls, v):
+        return EventDeactivateIn.clean_reason(v)

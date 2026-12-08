@@ -433,7 +433,14 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
 - **Désactiver** (admin) : motif obligatoire, journalisé
   (`event_deactivated` : billets payés, montant, motif). Les billets payés
   restent valables ; annuler et rembourser = circuit Annulations.
-  Réactivation : `event_reactivated` (ancien motif dans le journal).
+  Réactivation : `event_reactivated` (ancien motif dans le journal) ;
+  impossible après une annulation acceptée.
+- **Reporter** (admin, bouton « Reporter… ») : seul moyen de changer la date
+  ou le lieu d'un événement qui a des billets vendus (l'organisateur ne le
+  peut plus). Motif envoyé aux acheteurs ; demandes de remboursement des 7
+  jours suivants : à traiter à la main (onglet Remboursements).
+  Journaux : `event_rescheduled`, et côté organisateur `event_updated`,
+  `event_unpublished`.
 - **Catégories** : liste fermée dans `core/event_categories.py` ; ajouter une
   catégorie = l'ajouter à `CATEGORIES` (et au formulaire organisateur).
 

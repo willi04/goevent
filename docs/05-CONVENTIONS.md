@@ -168,10 +168,16 @@ Cette règle centralise les changements de politique de permission dans
 un seul fichier, permet l'audit sécurité, et évite les incohérences
 entre routes.
 
+Routes organisateur (`/organizer/*`, `POST/PUT/DELETE /events`,
+`/my-events`) : `get_current_organizer` (rôle normalisé, alias legacy
+« artiste » / « organisation » compris). Le rôle ne suffit jamais :
+l'inscription organisateur est publique, la route vérifie la propriété
+(`Event.organizer_id == current.id`, sinon 404).
+
 **Contrôle automatique** (`tests/test_acces_routes.py`, CI) :
 
 - `tests/acces_routes.txt` fige la garde de chaque route (`public`,
-  `optionnel`, `connecte`, `admin`, `equipe:<fonctions>`). Route ajoutée ou
+  `optionnel`, `connecte`, `organisateur`, `admin`, `equipe:<fonctions>`). Route ajoutée ou
   garde modifiée → la CI échoue tant que le fichier n'est pas régénéré
   (`UPDATE_ACCES=1 python -m pytest tests/test_acces_routes.py`) ; le diff
   du fichier se relit comme un changement de sécurité.
@@ -179,8 +185,8 @@ entre routes.
   `require_staff_function(...)`. Exceptions listées et justifiées dans
   `ADMIN_HORS_GARDE`.
 - Chaque route gardée est réellement appelée sans jeton, par un fan
-  (back-office) et par chaque fonction staff non autorisée : seuls 401 et
-  403 passent.
+  (back-office), par un fan et un agent (routes `organisateur`) et par
+  chaque fonction staff non autorisée : seuls 401 et 403 passent.
 
 ### Tests
 

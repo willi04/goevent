@@ -96,6 +96,18 @@ def get_current_admin_or_staff(user: User = Depends(get_current_user)) -> User:
     return user
 
 
+def get_current_organizer(user: User = Depends(get_current_user)) -> User:
+    """
+    Organisateur (alias legacy « artiste » / « organisation » compris, via normalize_role).
+    Rôle ≠ autorisation : la route vérifie TOUJOURS la propriété (organizer_id == user.id),
+    l'inscription organisateur étant publique. Avant : tests inline divergents d'une route à
+    l'autre (« artiste » admis ici, refusé là ; « agent » admis sur /organizer/stats).
+    """
+    if normalize_role(user.role) != "organizer":
+        raise HTTPException(403, "Accès réservé aux organisateurs")
+    return user
+
+
 def require_staff_function(*allowed_functions: str):
     """
     Garde paramétrable : admin OU staff avec une sous-fonction précise.

@@ -7,7 +7,7 @@ event_date est stocké en UTC naïf (comparé partout à datetime.utcnow()).
 """
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, not_, or_
+from sqlalchemy import and_, exists, not_, or_
 
 from models.event import Event
 
@@ -15,6 +15,14 @@ BANGUI = timezone(timedelta(hours=1))
 IN_PROGRESS_HOURS = 6          # pas d'heure de fin : « en cours » = début + 6 h
 WATCH_DAYS = 7                 # « à surveiller » : < 10 % de remplissage à J-7
 STATUSES = ("avenir", "encours", "complet", "passe", "desactive")
+
+
+def organisateur_actif():
+    """Condition SQL : l'organisateur n'est pas désactivé. Compte désactivé (fraude, fermeture) →
+    ses événements ne sont plus listés ni vendus ; les billets déjà vendus restent valables.
+    Avant : l'organisateur 25, désactivé, avait encore 2 événements en vente."""
+    from models.user import User
+    return ~exists().where(and_(User.id == Event.organizer_id, User.is_active.is_(False)))
 
 
 def like(q: str) -> str:

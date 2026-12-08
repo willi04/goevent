@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from core.permissions import get_current_admin, require_staff_function
@@ -50,31 +51,32 @@ def add_favorite(event_id: int, db: Session = Depends(get_db),
 # ── ORGANISATEURS & ABONNEMENTS ─────────────────────────────────
 @router.get("/organizers")
 def get_organizers(db: Session = Depends(get_db), current_user: User = Depends(get_optional_user)):
-    organizers = db.query(User).filter(User.role == "organizer").all()
-    result = []
-
-    for org in organizers:
-        events_count = db.query(Event).filter(Event.organizer_id == org.id).count()
-        followers_count = db.query(Follower).filter(Follower.organizer_id == org.id).count()
-
-        is_followed = False
+    # Comptes désactivés exclus ; événements comptés = publics et en ligne (avant : privés compris,
+    # et 3 requêtes par organisateur).
+    organizers = db.query(User).filter(User.role == "organizer", User.is_active == True).all()
+    ids = [o.id for o in organizers]
+    events_n, followers_n, followed = {}, {}, set()
+    if ids:
+        events_n = dict(db.query(Event.organizer_id, func.count(Event.id)).filter(
+            Event.organizer_id.in_(ids), Event.visibility == "public", Event.is_active == True,
+        ).group_by(Event.organizer_id).all())
+        followers_n = dict(db.query(Follower.organizer_id, func.count(Follower.id)).filter(
+            Follower.organizer_id.in_(ids)).group_by(Follower.organizer_id).all())
         if current_user:
-            is_followed = db.query(Follower).filter(
-                Follower.user_id == current_user.id,
-                Follower.organizer_id == org.id,
-            ).first() is not None
-
+            followed = {r[0] for r in db.query(Follower.organizer_id).filter(
+                Follower.user_id == current_user.id, Follower.organizer_id.in_(ids)).all()}
+    result = []
+    for org in organizers:
         name = org.org_name or org.full_name or "Organisateur Anonyme"
         initials = "".join([w[0] for w in name.split()[:2]]).upper()
-
         result.append({
             "id": org.id,
             "name": name,
             "type": org.org_type or "Organisation",
-            "eventsCount": events_count,
-            "followersCount": followers_count,
+            "eventsCount": events_n.get(org.id, 0),
+            "followersCount": followers_n.get(org.id, 0),
             "initials": initials,
-            "is_followed": is_followed,
+            "is_followed": org.id in followed,
         })
     return result
 
@@ -82,7 +84,7 @@ def get_organizers(db: Session = Depends(get_db), current_user: User = Depends(g
 @router.get("/organizers/{org_id}/card")
 def organizer_card(org_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_optional_user)):
     """Bloc « Organisé par » de la fiche événement (lot 5) : une seule ligne, sans la liste complète."""
-    org = db.query(User).filter(User.id == org_id, User.role == "organizer").first()
+    org = db.query(User).filter(User.id == org_id, User.role == "organizer", User.is_active == True).first()
     if not org:
         raise HTTPException(404, "Organisateur introuvable")
     name = org.org_name or org.full_name or "Organisateur"

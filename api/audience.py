@@ -14,13 +14,14 @@ import io
 from datetime import datetime
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from core.database import get_db
-from core.security import get_current_user, log_security_event
+from core.permissions import get_current_organizer
+from core.security import log_security_event
 
 from models.event import Event
 from models.ticket import Ticket
@@ -41,12 +42,6 @@ router = APIRouter(tags=["audience"])
 
 
 # ─── Helpers internes ────────────────────────────────────────────
-
-def _assert_organizer(user: User) -> None:
-    """Calque api/promotion.py — rôle legacy 'organisation' encore actif."""
-    if user.role not in ("organizer", "organisation"):
-        raise HTTPException(403, "Accès réservé aux organisateurs")
-
 
 def _build_audience_query(
     db: Session,
@@ -144,10 +139,9 @@ def _ticket_to_contact(
 @router.get("/organizer/audience/stats", response_model=AudienceStatsOut)
 def audience_stats(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_organizer),
 ):
     """Stats globales du header de page audience."""
-    _assert_organizer(current_user)
 
     # CA total cumulé (tickets confirmés uniquement)
     total_ca = (
@@ -194,7 +188,7 @@ def list_audience(
     offset: int = Query(0, ge=0, le=2000),
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_organizer),
 ):
     """
     Liste paginée des acheteurs d'un orga.
@@ -208,7 +202,6 @@ def list_audience(
 
     Cap hard : offset max 2000 (sinon export CSV recommandé).
     """
-    _assert_organizer(current_user)
 
     base_query = _build_audience_query(
         db, current_user.id, event_id, status, include_abandoned, q
@@ -261,7 +254,7 @@ def export_audience_csv(
     q: Optional[str] = Query(None, max_length=100),
     include_abandoned: bool = Query(False),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_organizer),
 ):
     """
     Export CSV streamé des acheteurs d'un orga.
@@ -271,7 +264,6 @@ def export_audience_csv(
     Première ligne = commentaire mention légale.
     Log obligatoire dans audience_export_logs (preuve juridique).
     """
-    _assert_organizer(current_user)
 
     base_query = _build_audience_query(
         db, current_user.id, event_id, status, include_abandoned, q
@@ -384,8 +376,7 @@ def export_audience_csv(
 @router.get("/organizer/audience/segments", response_model=SegmentStatsOut)
 def get_segments_endpoint(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_organizer),
 ):
     """Stats des 3 segments pour cet orga (alimente les cards cliquables)."""
-    _assert_organizer(current_user)
     return SegmentStatsOut(**get_segment_stats(db, current_user.id))

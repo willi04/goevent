@@ -5,7 +5,7 @@ api/admin_events.py — Back-office « Événements » (lot 5).
 Liste paginée avec statut calculé, compteurs et indicateurs ; désactivation
 motivée et journalisée (admin), réactivation ; e-mail facultatif à l'organisateur.
 """
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
@@ -22,7 +22,8 @@ from models.payment import Payment
 from models.promotion import BoostOrder
 from models.ticket import Ticket
 from models.user import User
-from schemas.event import EventDeactivateIn
+from models.partner import CancellationRequest
+from schemas.event import EventDeactivateIn, EventRescheduleIn
 from utils.slugs import event_id_to_slug
 
 router = APIRouter()
@@ -201,6 +202,11 @@ def deactivate_event(request: Request, event_id: int, data: EventDeactivateIn, b
             if sold else "Événement retiré du site."}
 
 
+def _annule(db: Session, event_id: int) -> bool:
+    return db.query(CancellationRequest.id).filter(CancellationRequest.event_id == event_id,
+                                                   CancellationRequest.status == "traite").first() is not None
+
+
 @router.post("/admin/events/{event_id}/reactivate")
 @limiter.limit("30/minute", key_func=user_key)
 def reactivate_event(request: Request, event_id: int, db: Session = Depends(get_db),
@@ -208,6 +214,10 @@ def reactivate_event(request: Request, event_id: int, db: Session = Depends(get_
     e = _load_public(db, event_id, lock=True)
     if e.is_active:
         raise HTTPException(409, "Événement déjà actif.")
+    # Annulation acceptée : billets remboursés ; le remettre en vente revendrait un événement annulé
+    if _annule(db, e.id):
+        raise HTTPException(409, "Événement annulé (acheteurs remboursés) : réactivation impossible. "
+                                 "Créer un nouvel événement si besoin.")
     old = e.deactivated_reason
     e.is_active = True
     e.deactivated_reason = e.deactivated_at = e.deactivated_by = None
@@ -217,12 +227,57 @@ def reactivate_event(request: Request, event_id: int, db: Session = Depends(get_
     return {"ok": True, "status": status_of(e, datetime.utcnow())}
 
 
+@router.post("/admin/events/{event_id}/reschedule")
+@limiter.limit("30/minute", key_func=user_key)
+def reschedule_event(request: Request, event_id: int, data: EventRescheduleIn, background: BackgroundTasks,
+                     db: Session = Depends(get_db), admin: User = Depends(get_current_admin)):
+    """Report ou changement de lieu. Seul chemin quand des billets sont vendus (l'organisateur ne
+    peut plus changer date, lieu ni prix : PUT /events). Billets valables pour la nouvelle date ;
+    acheteurs prévenus (politique de remboursement § 2.2 : remboursement possible sous 7 jours).
+    Le délai de retrait (48 h après l'événement) suit la nouvelle date."""
+    from core.email import envoyer_mail_report
+
+    e = _load_public(db, event_id, lock=True)
+    if _annule(db, e.id):
+        raise HTTPException(409, "Événement annulé : report impossible.")
+    new_date = data.event_date.astimezone(timezone.utc).replace(tzinfo=None)
+    new_loc = data.location or e.location
+    if new_date == e.event_date and new_loc == e.location:
+        raise HTTPException(400, "Ni la date ni le lieu ne changent.")
+    old_date, old_loc = e.event_date, e.location
+    e.event_date, e.location = new_date, new_loc
+    db.commit()
+
+    buyers = (db.query(User.email, User.full_name)
+              .join(Ticket, Ticket.user_id == User.id)
+              .filter(Ticket.event_id == e.id, Ticket.payment_status.in_(PAID), User.email.isnot(None))
+              .distinct().all())
+    org = db.get(User, e.organizer_id) if e.organizer_id else None
+    dest = [(m, n) for m, n in buyers if m]
+    if data.notify_buyers:
+        for m, n in dest:
+            background.add_task(envoyer_mail_report, m, n, e.title, old_date, new_date, old_loc, new_loc,
+                                data.reason, True)
+    if org and org.email:
+        background.add_task(envoyer_mail_report, org.email, org.full_name, e.title, old_date, new_date,
+                            old_loc, new_loc, data.reason, False)
+    log_security_event(db, "event_rescheduled", request, admin.id,
+                       "#%d %s · %s → %s%s · motif : %s · %d acheteur(s) %s" % (
+                           e.id, (e.title or "")[:80], old_date, new_date,
+                           (" · lieu : %s → %s" % (old_loc, new_loc)) if new_loc != old_loc else "",
+                           data.reason, len(dest), "prévenu(s)" if data.notify_buyers else "NON prévenu(s)"))
+    return {"ok": True, "status": status_of(e, datetime.utcnow()), "event_date": e.event_date,
+            "location": e.location, "buyers_notified": len(dest) if data.notify_buyers else 0}
+
+
 @router.put("/admin/events/{event_id}")
 @limiter.limit("30/minute")
 def admin_update_event(request: Request, event_id: int, data: dict, db: Session = Depends(get_db),
                        current_user: User = Depends(get_current_admin)):
     """Ancienne interface (avant l'étape 2) : bascule is_active, désormais journalisée."""
     e = _load_public(db, event_id, lock=True)
+    if data.get("is_active") and not e.is_active and _annule(db, e.id):
+        raise HTTPException(409, "Événement annulé (acheteurs remboursés) : réactivation impossible.")
     if "is_active" in data and bool(data["is_active"]) != bool(e.is_active):
         e.is_active = bool(data["is_active"])
         if e.is_active:

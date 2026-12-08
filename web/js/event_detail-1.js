@@ -192,7 +192,9 @@
      // is_sold_out global (seats_sold >= total_seats) prime sur les compteurs
      // JSONB des tiers : si l'event est physiquement complet, aucun tier ne
      // peut être vendu, peu importe l'état du JSONB (source unique de vérité BD).
-     if (currentEvent.is_sold_out) {
+     // Billetterie fermée (retiré du site, annulé, organisateur désactivé) : comme complet,
+     // avec son propre message. Avant : bouton d'achat affiché, refus seulement au paiement.
+     if (currentEvent.is_sold_out || currentEvent.is_active === false) {
        availableTiers = [];
      } else {
        availableTiers = rawTiers.filter((tier) => {
@@ -430,7 +432,9 @@ function renderTiers() {
                <div class="bg-red-50 border-2 border-red-100 rounded-[1.5rem] p-6 text-center animate-in fade-in duration-500">
                    <span class="material-symbols-outlined text-red-500 text-4xl mb-2">event_busy</span>
                    <p class="font-headline font-extrabold text-red-700 text-lg">Guichet Fermé</p>
-                   <p class="text-sm text-red-500 mt-1 font-medium">Toutes les catégories sont épuisées pour cet événement.</p>
+                   <p class="text-sm text-red-500 mt-1 font-medium">${currentEvent && currentEvent.is_active === false
+                     ? "La billetterie de cet événement est fermée. Les billets déjà achetés restent consultables dans « Mes billets »."
+                     : "Toutes les catégories sont épuisées pour cet événement."}</p>
                </div>
            `;
          updateReserveButton();
@@ -540,7 +544,7 @@ function renderTiers() {
      btn.disabled = true;
      btn.className =
        "w-full py-4 md:py-5 rounded-2xl bg-gray-100 text-gray-400 font-bold text-sm transition-all cursor-not-allowed";
-     btn.innerHTML = "Événement Complet";
+     btn.innerHTML = currentEvent && currentEvent.is_active === false ? "Billetterie fermée" : "Événement Complet";
      return;
    }
 
@@ -696,7 +700,10 @@ function renderTiers() {
    if (bar) {
      bar.classList.remove("hidden");
      if (isPast) { lab.textContent = "Événement terminé"; pr.textContent = edBangui(e.event_date, { day: "numeric", month: "long" }); bb.disabled = true; bb.textContent = "Terminé"; }
-     else if (!availableTiers.length) { lab.textContent = "Billetterie"; pr.textContent = "Complet"; bb.disabled = true; bb.textContent = "Complet"; }
+     else if (!availableTiers.length) {
+       var ferme = e.is_active === false;
+       lab.textContent = "Billetterie"; pr.textContent = ferme ? "Fermée" : "Complet"; bb.disabled = true; bb.textContent = ferme ? "Fermée" : "Complet";
+     }
      else {
        lab.textContent = minPrice > 0 ? "À partir de" : "Entrée"; pr.textContent = edPrice(minPrice); bb.onclick = function () { edTix(true); };
        if (!edIsBuyer()) bb.textContent = "Voir les billets";

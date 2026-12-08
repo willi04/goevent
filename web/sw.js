@@ -3,7 +3,7 @@
 //  Cache offline, sync background, notifications push
 // ============================================================
 
-const APP_VERSION = "v1.2.15"; // À incrémenter à chaque changement de ce fichier ou de l'App Shell
+const APP_VERSION = "v1.2.16"; // À incrémenter à chaque changement de ce fichier ou de l'App Shell
 const CACHE_STATIC = "goevent-static-" + APP_VERSION;
 const CACHE_API = "goevent-api-" + APP_VERSION;
 // API de prod + API locale (dev). Seules les lectures publiques de la liste
@@ -52,7 +52,7 @@ const APP_SHELL = [
   "/js/signup-1.js?v=2026112908",
   "/js/signup-2.js?v=2026112908",
   "/js/event-1.js?v=2026112908",
-  "/js/event_detail-1.js?v=2026112908",
+  "/js/event_detail-1.js?v=2026120801",
   "/js/a_propos-1.js?v=2026112908",
   "/js/user_dashboard-1.js?v=2026112909",
   "/js/artist_dashboard-1.js?v=2026112909",

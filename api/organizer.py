@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 
 from core.database import get_db
 from core.limiter import limiter, user_key
-from core.security import get_current_user, log_security_event, hash_pin
+from core.permissions import get_current_organizer
+from core.security import log_security_event, hash_pin
 from core.auth_sessions import revoke_all
 from models.event import Event
 from models.ticket import Ticket
@@ -31,13 +32,10 @@ router = APIRouter()
 @router.post("/organizer/payout-request")
 @limiter.limit("10/hour")
 async def create_payout_request(request: Request, data: dict, background_tasks: BackgroundTasks,
-                                db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+                                db: Session = Depends(get_db), user: User = Depends(get_current_organizer)):
     """Demande de retrait de TOUTE la cagnotte disponible d'un événement.
     Le montant est calculé ici (core/payouts.py), jamais lu du navigateur : avant, un « amount »
     fourni (NaN compris) était seulement borné, et un NaN enregistré débloquait tout montant ensuite."""
-    if user.role not in ("organizer", "organisation"):
-        raise HTTPException(status_code=403, detail="Accès réservé aux organisateurs")
-
     try:
         event_id = int(data.get("event_id"))
     except (TypeError, ValueError):
@@ -81,10 +79,7 @@ async def create_payout_request(request: Request, data: dict, background_tasks: 
 
 # ── HISTORIQUE DES RETRAITS ─────────────────────────────────────
 @router.get("/organizer/payouts")
-def get_my_payouts(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    if current_user.role not in ("organizer", "organisation"):
-        raise HTTPException(403, "Accès refusé")
-
+def get_my_payouts(db: Session = Depends(get_db), current_user: User = Depends(get_current_organizer)):
     payouts = (
         db.query(PayoutRequest)
         .filter(PayoutRequest.organizer_id == current_user.id)
@@ -111,10 +106,7 @@ def get_my_payouts(db: Session = Depends(get_db), current_user: User = Depends(g
 
 # ── STATS ORGANISATEUR ──────────────────────────────────────────
 @router.get("/organizer/stats")
-def organizer_stats(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    if current_user.role not in ("artiste", "organizer", "agent"):
-        raise HTTPException(403, "Réservé aux organisateurs")
-
+def organizer_stats(db: Session = Depends(get_db), current_user: User = Depends(get_current_organizer)):
     events = db.query(Event).filter(Event.organizer_id == current_user.id).all()
 
     total_sold = sum(e.seats_sold for e in events)
@@ -170,10 +162,7 @@ def organizer_stats(db: Session = Depends(get_db), current_user: User = Depends(
 @limiter.limit("10/hour", key_func=user_key)
 def request_cancellation(request: Request, event_id: int, data: CancelRequestCreate,
                          background_tasks: BackgroundTasks, db: Session = Depends(get_db),
-                         current_user: User = Depends(get_current_user)):
-    if current_user.role not in ("organizer", "organisation"):
-        raise HTTPException(403, "Accès réservé aux organisateurs")
-
+                         current_user: User = Depends(get_current_organizer)):
     reason = (data.reason or "").strip()
     if len(reason) < 100:
         raise HTTPException(400, "La raison doit faire au moins 100 caractères.")
@@ -222,9 +211,7 @@ def request_cancellation(request: Request, event_id: int, data: CancelRequestCre
 # ── GESTION DES AGENTS (côté organisateur) ──────────────────────
 @router.post("/organizer/create-agent")
 def create_agent(agent: AgentCreate, db: Session = Depends(get_db),
-                 current_user: User = Depends(get_current_user)):
-    if current_user.role not in ("organizer", "organisation"):
-        raise HTTPException(403, "Accès réservé aux organisateurs")
+                 current_user: User = Depends(get_current_organizer)):
     if len(agent.pin_code) != 6 or not agent.pin_code.isdigit():
         raise HTTPException(400, "Le PIN doit être 6 chiffres")
 
@@ -308,9 +295,7 @@ def _my_agents_query(db: Session, organizer: User):
 
 
 @router.get("/organizer/agents")
-def get_agents(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    if current_user.role not in ("organizer", "organisation"):
-        raise HTTPException(403, "Accès réservé aux organisateurs")
+def get_agents(db: Session = Depends(get_db), current_user: User = Depends(get_current_organizer)):
     agents = (
         _my_agents_query(db, current_user)
         .filter(User.is_active == True)
@@ -335,9 +320,7 @@ def get_agents(db: Session = Depends(get_db), current_user: User = Depends(get_c
 
 @router.delete("/organizer/agents/{agent_id}")
 def delete_agent(agent_id: int, db: Session = Depends(get_db),
-                 current_user: User = Depends(get_current_user)):
-    if current_user.role not in ("organizer", "organisation"):
-        raise HTTPException(403, "Accès réservé aux organisateurs")
+                 current_user: User = Depends(get_current_organizer)):
     agent = _my_agents_query(db, current_user).filter(User.id == agent_id).first()
     if not agent:
         raise HTTPException(404, "Agent introuvable")

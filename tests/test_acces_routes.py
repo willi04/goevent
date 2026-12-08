@@ -6,8 +6,8 @@
    le diff et passe en revue.
        Régénérer : UPDATE_ACCES=1 python -m pytest tests/test_acces_routes.py
 2. Contrôle réel : chaque route gardée est appelée sans jeton, puis avec un compte qui ne doit PAS y
-   accéder (fan sur le back-office, staff hors de sa fonction sur les routes admin ou d'une autre
-   fonction). Seuls 401 et 403 sont acceptés.
+   accéder (fan sur le back-office et sur les routes organisateur, staff hors de sa fonction sur les
+   routes admin ou d'une autre fonction). Seuls 401 et 403 sont acceptés.
 """
 import os
 import re
@@ -49,6 +49,8 @@ def garde(route):
             return "equipe:" + ",".join(sorted(fonctions))
     if permissions.get_current_admin_or_staff in calls:
         return "equipe"
+    if permissions.get_current_organizer in calls:
+        return "organisateur"
     if security.get_current_user in calls:
         return "connecte"
     if security.get_optional_user in calls:
@@ -124,6 +126,21 @@ def test_back_office_refuse_au_fan():
         r = appel(c, m, p, fan)
         if r.status_code not in REFUS:
             fautes.append((m, p, g, r.status_code))
+    assert not fautes, fautes
+
+
+def test_routes_organisateur_refusees_au_fan_et_a_l_agent():
+    """Garde get_current_organizer (lot B, 08/12/2026) : avant, tests de rôle inline divergents."""
+    c = client()
+    jetons = [bearer(login(c, mkuser(r)).json()["access_token"]) for r in ("fan", "agent")]
+    fautes = []
+    for m, p, g, _ in routes():
+        if g != "organisateur":
+            continue
+        for h in jetons:
+            r = appel(c, m, p, h)
+            if r.status_code not in REFUS:
+                fautes.append((m, p, r.status_code))
     assert not fautes, fautes
 
 

@@ -1,7 +1,7 @@
 /**
  * admin-events.js — Onglet « Événements » du back-office (admin.html), lot 5.
  * Événements publics : indicateurs, recherche, statuts, cartes, désactivation motivée.
- * API : GET /admin/events?page=… · POST /admin/events/{id}/deactivate | reactivate (admin).
+ * API : GET /admin/events?page=… · POST /admin/events/{id}/deactivate | reactivate | reschedule (admin).
  */
 (function () {
   "use strict";
@@ -57,8 +57,12 @@
     if (isAdmin()) {
       if (e.status === "desactive") actions.push(el("button", { class: "px-3 py-2 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 whitespace-nowrap",
         text: "Réactiver", onclick: function () { reactivate(e); } }));
-      else if (e.status !== "passe") actions.push(el("button", { class: "px-3 py-2 rounded-xl text-xs font-bold bg-red-50 text-red-700 whitespace-nowrap",
-        text: "Désactiver…", onclick: function () { deactivateSheet(e); } }));
+      else if (e.status !== "passe") {
+        actions.push(el("button", { class: "px-3 py-2 rounded-xl text-xs font-bold bg-orange-50 text-orange-700 whitespace-nowrap",
+          text: "Reporter…", onclick: function () { rescheduleSheet(e); } }));
+        actions.push(el("button", { class: "px-3 py-2 rounded-xl text-xs font-bold bg-red-50 text-red-700 whitespace-nowrap",
+          text: "Désactiver…", onclick: function () { deactivateSheet(e); } }));
+      }
     }
     return el("div", { class: "bg-white rounded-2xl border border-gray-100 shadow-sm p-4 lg:flex lg:items-center lg:gap-5" }, [
       el("div", { class: "min-w-0 lg:flex-1" }, [
@@ -185,6 +189,57 @@
     document.body.appendChild(ov);
     reason.focus();
   }
+  // ── Report / changement de lieu (seul chemin quand des billets sont vendus) ──
+  function banguiInput(iso) {   // UTC → valeur datetime-local à l'heure de Bangui (UTC+1, sans heure d'été)
+    if (!iso) return "";
+    var d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + "Z");
+    return new Date(d.getTime() + 3600000).toISOString().slice(0, 16);
+  }
+  function rescheduleSheet(e) {
+    var date = el("input", { type: "datetime-local", value: banguiInput(e.event_date),
+      class: "w-full border border-gray-200 rounded-xl px-3 py-3 text-sm" });
+    var lieu = el("input", { type: "text", maxlength: "100", value: e.location || "",
+      class: "w-full border border-gray-200 rounded-xl px-3 py-3 text-sm" });
+    var reason = el("textarea", { rows: "2", maxlength: "300", class: "w-full border border-gray-200 rounded-xl px-3 py-3 text-sm",
+      placeholder: "Ex. salle indisponible, artiste malade…" });
+    var notify = el("input", { type: "checkbox", class: "w-5 h-5 rounded border-gray-300" });
+    notify.checked = true;
+    var err = el("p", { class: "text-xs text-red-600 min-h-4 mt-2" });
+    var ov = el("div", { class: "fixed inset-0 bg-black/50 z-[1000] flex items-end md:items-center justify-center" });
+    var go = el("button", { class: "py-3 rounded-xl font-bold bg-[#00502c] text-white", text: "Reporter" });
+    var lab = function (t) { return el("label", { class: "block text-[11px] font-bold text-gray-500 uppercase tracking-widest mt-4 mb-1", text: t }); };
+    var box = el("div", { class: "bg-white w-full md:max-w-md rounded-t-3xl md:rounded-3xl p-5 pb-8 md:pb-5 max-h-[92vh] overflow-y-auto" }, [
+      el("div", { class: "w-10 h-1 bg-gray-200 rounded-full mx-auto mb-4 md:hidden" }),
+      el("h3", { class: "text-lg font-black", text: "Reporter « " + e.title + " »" }),
+      el("p", { class: "mt-2 text-sm text-gray-600", text: e.seats_sold > 0
+        ? num(e.seats_sold) + " place(s) vendue(s) : les billets restent valables pour la nouvelle date. Les acheteurs peuvent demander le remboursement sous 7 jours (politique § 2.2)."
+        : "Aucun billet vendu." }),
+      lab("Nouvelle date (heure de Bangui)"), date,
+      lab("Lieu"), lieu,
+      lab("Motif (obligatoire, journalisé, envoyé aux acheteurs)"), reason,
+      el("label", { class: "flex items-center gap-2 mt-3 text-sm" }, [notify, "Prévenir les acheteurs par e-mail"]), err,
+      el("div", { class: "grid grid-cols-2 gap-2 mt-4" }, [
+        el("button", { class: "py-3 rounded-xl font-bold bg-gray-100", text: "Annuler", onclick: function () { close(ov); } }), go]),
+    ]);
+    ov.appendChild(box);
+    ov.addEventListener("click", function (ev) { if (ev.target === ov) close(ov); });
+    go.addEventListener("click", function () {
+      var r = reason.value.trim(), v = date.value, l = lieu.value.trim();
+      if (!v) { err.textContent = "Choisissez la nouvelle date."; return; }
+      if (r.length < 5) { err.textContent = "Indiquez un motif (5 caractères minimum)."; return; }
+      var body = { event_date: v + ":00+01:00", reason: r, notify_buyers: notify.checked };
+      if (l && l !== (e.location || "")) body.location = l;
+      go.disabled = true;
+      btApi.post("/admin/events/" + e.id + "/reschedule", body).then(function (res) {
+        close(ov);
+        toast("Événement reporté" + (res.buyers_notified ? " · " + res.buyers_notified + " acheteur(s) prévenu(s)" : "") + ".", "success");
+        load(true);
+      }).catch(function (ex) { err.textContent = ex.message || "Erreur"; go.disabled = false; });
+    });
+    document.body.appendChild(ov);
+    date.focus();
+  }
+
   function reactivate(e) {
     if (!window.confirm("Réactiver « " + e.title + " » ? Il réapparaîtra sur le site.")) return;
     btApi.post("/admin/events/" + e.id + "/reactivate", {}).then(function () {

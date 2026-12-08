@@ -3,20 +3,23 @@ api/events.py
 Routeur événements : CRUD, listing public paginé/filtré, catégories,
 mes événements (organisateur), récupération par slug.
 """
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import or_, func
 from sqlalchemy.orm import Session
 
 from core.database import get_db
-from core.security import get_current_user
+from core.permissions import get_current_organizer
+from core.limiter import limiter, user_key
+from core.security import log_security_event
 from models.event import Event
+from models.ticket import Ticket
 from models.user import User
 from schemas.event import EventCreate, EventUpdate
 from core.event_categories import CATEGORIES, canonical, variants
-from core.event_query import like, window
+from core.event_query import like, organisateur_actif, window
 from utils.serializers import _event_dict
 
 router = APIRouter()
@@ -49,7 +52,7 @@ def list_events(
     import time
 
     # Événements privés (invitations) : jamais listés ni recherchables
-    query = db.query(Event).filter(Event.is_active == True, Event.visibility == "public")
+    query = db.query(Event).filter(Event.is_active == True, Event.visibility == "public", organisateur_actif())
 
     # Filtre temporel
     if upcoming_only:
@@ -158,7 +161,7 @@ def get_categories(db: Session = Depends(get_db)):
     # fusionnées sur le libellé canonique, triées par nombre d'événements.
     cats = (
         db.query(Event.category, func.count(Event.id).label("count"))
-        .filter(Event.is_active == True, Event.visibility == "public",
+        .filter(Event.is_active == True, Event.visibility == "public", organisateur_actif(),
                 Event.event_date >= datetime.utcnow())
         .group_by(Event.category)
         .all()
@@ -177,9 +180,7 @@ def all_categories():
 
 
 @router.get("/my-events")
-def my_events(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    if current_user.role not in ("artiste", "organizer", "agent"):
-        raise HTTPException(403, "Réservé aux organisateurs")
+def my_events(db: Session = Depends(get_db), current_user: User = Depends(get_current_organizer)):
     events = (
         db.query(Event)
         .filter(Event.organizer_id == current_user.id)
@@ -204,7 +205,7 @@ def related_events(event_id: int, limit: int = Query(6, ge=1, le=12), db: Sessio
         raise HTTPException(404, "Événement introuvable")
     now = datetime.utcnow()
     base = (db.query(Event).options(joinedload(Event.organizer_user))
-            .filter(Event.visibility == "public", Event.is_active == True,
+            .filter(Event.visibility == "public", Event.is_active == True, organisateur_actif(),
                     Event.event_date >= now, Event.id != ev.id))
     boosted = {r[0] for r in db.query(BoostOrder.event_id).filter(
         BoostOrder.status == "actif", BoostOrder.ends_at > now).all()}
@@ -234,7 +235,7 @@ def get_event_by_slug(slug: str, db: Session = Depends(get_db)):
     if event_id is None:
         raise HTTPException(404, "Lien invalide")
     event = db.query(Event).filter(Event.id == event_id, Event.is_active == True,
-                                   Event.visibility == "public").first()
+                                   Event.visibility == "public", organisateur_actif()).first()
     if not event:
         raise HTTPException(404, "Événement introuvable")
     return _event_dict(event)
@@ -246,17 +247,20 @@ def get_event(event_id: int, db: Session = Depends(get_db)):
     e = db.query(Event).filter(Event.id == event_id, Event.visibility == "public").first()
     if not e:
         raise HTTPException(404, "Événement introuvable")
-    return _event_dict(e)
+    d = _event_dict(e)
+    # Page lisible (détenteurs de billets), billetterie fermée si l'organisateur est désactivé
+    if d.get("is_active") and e.organizer_id and \
+            db.query(User.is_active).filter(User.id == e.organizer_id).scalar() is False:
+        d["is_active"] = False
+    return d
 
 
 @router.post("/events")
 def create_event(
     data: EventCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_organizer),
 ):
-    if current_user.role not in ("organizer", "organisation"):
-        raise HTTPException(403, "Réservé aux organisateurs")
     event = Event(**data.model_dump(), organizer_id=current_user.id)
     db.add(event)
     db.commit()
@@ -264,41 +268,84 @@ def create_event(
     return {"message": "Événement créé", "event_id": event.id, "event": _event_dict(event)}
 
 
+# Billets qui engagent l'organisateur envers des acheteurs (paiement en cours compris)
+_VENDUS = ("paye", "paye_cash", "en_attente_om")
+# Après la 1re vente, ces champs ne changent plus que par un report décidé par GoEvent
+# (POST /admin/events/{id}/reschedule), qui prévient les acheteurs.
+_FIGES_APRES_VENTE = {"event_date": "la date", "location": "le lieu", "price": "le prix"}
+
+
+def _a_des_ventes(db: Session, event_id: int) -> bool:
+    return db.query(Ticket.id).filter(Ticket.event_id == event_id,
+                                      Ticket.payment_status.in_(_VENDUS)).first() is not None
+
+
 @router.put("/events/{event_id}")
+@limiter.limit("60/hour", key_func=user_key)
 def update_event(
+    request: Request,
     event_id: int,
     data: EventUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_organizer),
 ):
     event = db.query(Event).filter(
         Event.id == event_id, Event.organizer_id == current_user.id
-    ).first()
+    ).with_for_update().first()
     if not event:
         raise HTTPException(404, "Événement introuvable ou non autorisé")
+    if not event.is_active:
+        raise HTTPException(409, "Événement retiré du site ou annulé : modification impossible. Contactez GoEvent.")
+    if event.event_date and event.event_date <= datetime.utcnow():
+        raise HTTPException(409, "Événement commencé ou terminé : modification impossible.")
+
     changes = data.model_dump(exclude_none=True)
+    if "event_date" in changes:   # validateur : UTC aware → colonne en UTC naïf
+        changes["event_date"] = changes["event_date"].astimezone(timezone.utc).replace(tzinfo=None)
+    changes = {k: v for k, v in changes.items() if getattr(event, k) != v}
+    if not changes:
+        return {"message": "Aucune modification", "changed": []}
+
+    figes = [lib for k, lib in _FIGES_APRES_VENTE.items() if k in changes]
+    if figes and _a_des_ventes(db, event.id):
+        raise HTTPException(409, "Des billets sont déjà vendus : %s ne peu%s plus être modifié%s ici. "
+                                 "Pour un report ou un changement de lieu, contactez GoEvent : "
+                                 "les acheteurs seront prévenus." % (
+                                     ", ".join(figes), "vent" if len(figes) > 1 else "t",
+                                     "s" if len(figes) > 1 else ""))
     if "total_seats" in changes and changes["total_seats"] < (event.seats_sold or 0):
         raise HTTPException(409, f"Impossible : {event.seats_sold} places déjà vendues/réservées.")
+
     for k, v in changes.items():
         setattr(event, k, v)
     db.commit()
-    return {"message": "Événement mis à jour"}
+    log_security_event(db, "event_updated", request, current_user.id,
+                       "#%d %s · %s" % (event.id, (event.title or "")[:80], ", ".join(sorted(changes))))
+    return {"message": "Événement mis à jour", "changed": sorted(changes)}
 
 
 @router.delete("/events/{event_id}")
+@limiter.limit("30/hour", key_func=user_key)
 def delete_event(
+    request: Request,
     event_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_organizer),
 ):
     event = db.query(Event).filter(
         Event.id == event_id, Event.organizer_id == current_user.id
-    ).first()
+    ).with_for_update().first()
     if not event:
         raise HTTPException(404, "Événement introuvable ou non autorisé")
+    # Avant : dépublié en silence même avec des billets payés (acheteurs jamais prévenus)
+    if event.is_active and _a_des_ventes(db, event.id):
+        raise HTTPException(409, "Des billets sont vendus : l'événement ne peut pas être retiré. "
+                                 "Pour l'annuler, utilisez « Annuler l'événement » (les acheteurs seront remboursés).")
     if event.is_active:
         event.is_active = False
         event.deactivated_reason = "Retiré par l'organisateur"
         event.deactivated_at, event.deactivated_by = datetime.utcnow(), current_user.id
-    db.commit()
+        db.commit()
+        log_security_event(db, "event_unpublished", request, current_user.id,
+                           "#%d %s" % (event.id, (event.title or "")[:80]))
     return {"message": "Événement supprimé"}

@@ -16,7 +16,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.database import get_db
-from core.security import get_current_user, log_security_event
+from core.permissions import get_current_organizer
+from core.security import log_security_event
 
 from models.event import Event
 from models.promo import PromoCode, PromoUsage
@@ -33,12 +34,6 @@ router = APIRouter(tags=["promo_codes"])
 
 
 # ─── Helpers internes ────────────────────────────────────────────
-
-def _assert_organizer(user: User) -> None:
-    """Calque api/promotion.py — rôle legacy 'organisation' encore actif."""
-    if user.role not in ("organizer", "organisation"):
-        raise HTTPException(403, "Accès réservé aux organisateurs")
-
 
 def _check_event_belongs(db: Session, event_id: int, user: User) -> Event:
     event = db.query(Event).filter(Event.id == event_id).first()
@@ -131,13 +126,12 @@ def _to_out(promo: PromoCode, db: Session, with_stats: bool = False, event_title
 @router.post("/organizer/promo-codes/generate-code", response_model=GeneratedCodeOut)
 def generate_unique_code(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_organizer),
 ):
     """
     Helper : génère un code aléatoire [A-Z0-9]{8} unique pour cet organisateur.
     Pas de pré-création, juste un suggéré. Retry max 10 fois en cas de collision.
     """
-    _assert_organizer(current_user)
 
     for _ in range(10):
         candidate = "".join(random.choices(string.ascii_uppercase + string.digits, k=8))
@@ -159,10 +153,9 @@ def generate_unique_code(
 def create_promo_code(
     data: PromoCodeCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_organizer),
 ):
     """Crée un code promo. Code stocké en uppercase, unique par orga."""
-    _assert_organizer(current_user)
 
     # Validation event
     event = None
@@ -212,13 +205,12 @@ def list_my_promo_codes(
     event_id: Optional[int] = Query(None),
     active: Optional[bool] = Query(None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_organizer),
 ):
     """
     Liste les codes de l'organisateur. Filtres optionnels event_id et active.
     Résolution event_title sans N+1.
     """
-    _assert_organizer(current_user)
 
     q = db.query(PromoCode).filter(PromoCode.organizer_id == current_user.id)
     if event_id is not None:
@@ -246,10 +238,9 @@ def list_my_promo_codes(
 def get_promo_code_detail(
     promo_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_organizer),
 ):
     """Détail d'un code AVEC stats (confirmed_count, total_discount_fcfa)."""
-    _assert_organizer(current_user)
 
     promo = db.query(PromoCode).filter(PromoCode.id == promo_id).first()
     if not promo:
@@ -270,14 +261,13 @@ def update_promo_code(
     promo_id: int,
     data: PromoCodeUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_organizer),
 ):
     """
     Modification d'un code.
     Si used_count > 0 : seuls is_active et ends_at modifiables (audit).
     Tout autre champ → 409.
     """
-    _assert_organizer(current_user)
 
     promo = db.query(PromoCode).filter(PromoCode.id == promo_id).with_for_update().first()
     if not promo:
@@ -327,13 +317,12 @@ def update_promo_code(
 def delete_promo_code(
     promo_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_organizer),
 ):
     """
     Soft-delete : passe is_active=false. Jamais de hard delete pour préserver
     l'historique des promo_usages liées (audit + stats).
     """
-    _assert_organizer(current_user)
 
     promo = db.query(PromoCode).filter(PromoCode.id == promo_id).first()
     if not promo:

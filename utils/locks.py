@@ -10,6 +10,7 @@ Le verrou est relâché à la fin de la transaction (commit ou rollback).
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from models.event import Event
+from core.event_query import organisateur_actif
 
 
 def lock_event_for_booking(db: Session, event_id: int) -> Event:
@@ -25,7 +26,8 @@ def lock_event_for_booking(db: Session, event_id: int) -> Event:
     event = (
         db.query(Event)
         # visibility : un événement privé (invitations) n'est jamais vendu ni réservable
-        .filter(Event.id == event_id, Event.is_active == True, Event.visibility == "public")
+        .filter(Event.id == event_id, Event.is_active == True, Event.visibility == "public",
+                organisateur_actif())
         .with_for_update()
         .first()
     )

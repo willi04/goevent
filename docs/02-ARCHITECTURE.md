@@ -525,7 +525,25 @@ Les textes, images et liens des pages publiques sont modifiables depuis
   billets et recettes brutes 30 j, « à surveiller » = complets ou < 10 % à
   J-7), recettes par événement (prix des billets, hors frais acheteur).
   `POST /admin/events/{id}/deactivate` (motif 5-300, e-mail facultatif à
-  l'organisateur) et `/reactivate` : admin seul, journalisés.
+  l'organisateur) et `/reactivate` : admin seul, journalisés. Un événement
+  dont l'annulation est acceptée ne se réactive pas (409).
+  `POST /admin/events/{id}/reschedule` (lot B) : report et/ou changement de
+  lieu (date future ≤ 2 ans, motif 5-300), e-mail aux détenteurs de billets
+  payés (billet valable, remboursement possible sous 7 jours, politique
+  § 2.2) et à l'organisateur, journal `event_rescheduled`. Le délai de
+  retrait (48 h après l'événement) suit la nouvelle date.
+- **Organisateur** (lot B) : `PUT /events/{id}` = mêmes bornes qu'à la
+  création (date future ≤ 2 ans) ; refus si l'événement est retiré, annulé
+  ou commencé. Dès qu'un billet est `paye`, `paye_cash` ou `en_attente_om`,
+  **date, lieu et prix sont figés** (409 : report par GoEvent) ; titre,
+  description, catégorie, affiche et places (≥ vendues) restent modifiables.
+  Journal `event_updated`. `DELETE /events/{id}` refusé s'il y a des
+  billets vendus (409 : passer par l'annulation), sinon `event_unpublished`.
+- **Organisateur désactivé** (`core/event_query.organisateur_actif`) : ses
+  événements ne sont plus listés (`/events`, `/categories`, `/related`,
+  `/events/by-slug`), ni vendus (`lock_event_for_booking`) ;
+  `GET /events/{id}` reste lisible avec `is_active = false` (fiche :
+  « Billetterie fermée »). `GET /organizers` et `/card` l'excluent.
 - **Pages** (lot 5) : `event.html` (liste à vignette sur téléphone, grille sur
   ordinateur, « À la une » via `/events?boosted_only=true`, liste en
   `boost_first=false`, pub latérale à gauche ≥ 1280 px si un bloc est en

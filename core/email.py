@@ -356,3 +356,58 @@ def envoyer_alerte_annulation_admin(destinataires, nom_orga, event_title, event_
             server.quit()
         except Exception as e:
             print(f"❌ Erreur e-mail alerte annulation : {e}")
+
+
+def _bangui(dt):
+    """event_date est stocké en UTC naïf ; Bangui = UTC+1 toute l'année."""
+    if not dt:
+        return "date à préciser"
+    from datetime import timedelta
+    return (dt + timedelta(hours=1)).strftime("%d/%m/%Y à %Hh%M")
+
+
+def envoyer_mail_report(email_dest, nom, event_title, old_date, new_date, old_loc, new_loc, motif, acheteur=True):
+    """Report / changement de lieu décidé par GoEvent (POST /admin/events/{id}/reschedule).
+    Acheteur : billet valable pour la nouvelle date, remboursement possible sous 7 jours
+    (politique de remboursement § 2.2). Organisateur : simple confirmation."""
+    if not settings.SENDER_EMAIL or not settings.SENDER_PASSWORD:
+        print("⚠️ Email credentials missing, skipping email")
+        return
+    lignes = []
+    if new_date != old_date:
+        lignes.append(f"Date : <s>{_esc(_bangui(old_date))}</s> → <strong>{_esc(_bangui(new_date))}</strong> (heure de Bangui)")
+    if new_loc != old_loc:
+        lignes.append(f"Lieu : <s>{_esc(old_loc)}</s> → <strong>{_esc(new_loc)}</strong>")
+    if acheteur:
+        suite = ("Votre billet reste <strong>valable</strong> : vous n'avez rien à faire. Si vous ne pouvez pas venir, "
+                 "vous pouvez demander le remboursement intégral <strong>dans les 7 jours</strong> en écrivant à "
+                 "goevent.africa@gmail.com avec votre numéro de billet.")
+    else:
+        suite = "Le report est enregistré sur GoEvent et les acheteurs ont été prévenus."
+    html_body = f"""
+    <html><body style="font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px;">
+      <div style="background:#ffffff; max-width:500px; margin:0 auto; padding:30px; border-radius:20px; border:1px solid #e2e2e2;">
+        <h2 style="color:#00502c; margin:0 0 5px 0;">GoEvent</h2>
+        <p style="color:#1a1c1c; font-size:15px;">Bonjour {_esc(nom or "")},</p>
+        <p style="color:#4b5563; font-size:14px; line-height:1.6;">L'événement <strong>{_esc(event_title)}</strong> change :</p>
+        <div style="background:#fff7ed; border-left:4px solid #c2410c; padding:12px 15px; margin:16px 0;">
+          <p style="color:#1a1c1c; font-size:14px; margin:0; line-height:1.7;">{"<br>".join(lignes)}</p>
+          <p style="color:#4b5563; font-size:13px; margin:8px 0 0 0;">Motif : {_esc(motif)}</p>
+        </div>
+        <p style="color:#4b5563; font-size:14px; line-height:1.6;">{suite}</p>
+      </div>
+    </body></html>
+    """
+    msg = MIMEMultipart()
+    msg["From"] = f"GoEvent <{settings.SENDER_EMAIL}>"
+    msg["To"] = email_dest
+    msg["Subject"] = "Changement : " + " ".join(str(event_title or "").split())[:100]
+    msg.attach(MIMEText(html_body, "html"))
+    try:
+        server = smtplib.SMTP("smtp.gmail.com", 587, timeout=10)
+        server.starttls()
+        server.login(settings.SENDER_EMAIL, settings.SENDER_PASSWORD)
+        server.send_message(msg)
+        server.quit()
+    except Exception as e:
+        print(f"❌ Erreur e-mail report : {e}")

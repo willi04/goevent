@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from core.database import get_db
 from core.security import get_current_user, log_security_event
-from core.permissions import require_staff_function, get_current_admin_or_staff
+from core.permissions import require_staff_function, get_current_admin_or_staff, get_current_organizer
 from core.ngser import create_payment_session
 from core.pricing import get_pricing  # tarifs en vigueur (back-office), défauts dans core/config.py
 
@@ -82,16 +82,13 @@ def _check_event_ownership(db: Session, event_id: int, user: User) -> Event:
 async def initiate_boost(
     data: BoostInitiateIn,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_organizer),
 ):
     """
     L'organisateur lance un boost forfaitaire.
     Crée un BoostOrder en 'en_attente_om' + init paiement NGSER.
     Activation via webhook (process_ngser_response → branche BST).
     """
-    if current_user.role not in ("organizer", "organisation"):
-        raise HTTPException(403, "Accès réservé aux organisateurs")
-
     # Vérifications event
     event = _check_event_ownership(db, data.event_id, current_user)
 
@@ -160,12 +157,9 @@ async def initiate_boost(
 @router.get("/organizer/boost/my", response_model=List[BoostOrderOut])
 def list_my_boosts(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_organizer),
 ):
     """Liste des boosts de l'organisateur (tous statuts, plus récents d'abord)."""
-    if current_user.role not in ("organizer", "organisation"):
-        raise HTTPException(403, "Accès réservé aux organisateurs")
-
     boosts = (
         db.query(BoostOrder)
         .filter(BoostOrder.organizer_id == current_user.id)
@@ -202,15 +196,12 @@ def list_my_boosts(
 async def request_fb_package(
     data: FbPackRequestIn,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_organizer),
 ):
     """
     L'organisateur demande un Pack Facebook Ads.
     total_paid = budget_fb × (1 + 30%). Le CM traitera après paiement.
     """
-    if current_user.role not in ("organizer", "organisation"):
-        raise HTTPException(403, "Accès réservé aux organisateurs")
-
     event = _check_event_ownership(db, data.event_id, current_user)
 
     # Minimum et marge en vigueur (back-office → Tarifs)
@@ -282,12 +273,9 @@ async def request_fb_package(
 @router.get("/organizer/fb-package/my", response_model=List[FbPackOut])
 def list_my_fb_packages(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_organizer),
 ):
     """Liste des Pack FB de l'organisateur."""
-    if current_user.role not in ("organizer", "organisation"):
-        raise HTTPException(403, "Accès réservé aux organisateurs")
-
     packs = (
         db.query(FbAdPackage)
         .filter(FbAdPackage.organizer_id == current_user.id)

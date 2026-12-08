@@ -56,7 +56,9 @@ Sur chaque billet payant vendu via Orange Money, GoEvent prélève 11% du
 prix de base, répartis ainsi :
 
 - 4% facturés à l'acheteur (frais visibles ajoutés au prix affiché)
-- 7% retenus sur la part versée à l'organisateur
+- 7% retenus sur la part versée à l'organisateur (0 % sur l'événement
+  désigné d'un organisateur fondateur : offre fondateurs, CGU § 6.1,
+  `FONDATEURS_MAX` = 5 organisateurs, premier événement payant)
 
 L'organisateur reçoit donc 93% du prix de base sur son compte Orange Money
 lors du retrait. Cette commission est calculée et appliquée au moment de

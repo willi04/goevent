@@ -19,6 +19,7 @@ from models.ticket import Ticket
 from models.user import User
 from models.payment import Payment, PayoutRequest
 from core.payouts import cagnottes_retirables, controle_retrait
+from core.founders import evenements_fondateurs
 from core.email import envoyer_alerte_annulation_admin, envoyer_alerte_numero_retrait
 from models.partner import CancellationRequest
 from schemas.partner import CancelRequestCreate
@@ -115,6 +116,8 @@ def organizer_stats(db: Session = Depends(get_db), current_user: User = Depends(
     cagnottes = cagnottes_retirables(db, [e.id for e in events])   # une requête (avant : une par événement)
     total_cagnotte_globale = sum(cagnottes.values())
 
+    fondateurs = evenements_fondateurs(db, [e.id for e in events])   # offre fondateurs (lot D)
+
     # Statut de la demande d'annulation par événement (une requête) : « traite » prime sur « en_attente »
     annulations = {}
     if events:
@@ -143,6 +146,7 @@ def organizer_stats(db: Session = Depends(get_db), current_user: User = Depends(
             "revenue": e.seats_sold * e.price,
             "cagnotte": cagnotte_event,
             "cancellation_status": annulations.get(e.id),   # None | en_attente | traite
+            "founder_offer": e.id in fondateurs,             # commission organisateur 0 % (lot D)
             "fill_rate": round(e.seats_sold / e.total_seats * 100, 1) if e.total_seats else 0,
         })
 

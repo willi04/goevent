@@ -444,6 +444,18 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
 - **Catégories** : liste fermée dans `core/event_categories.py` ; ajouter une
   catégorie = l'ajouter à `CATEGORIES` (et au formulaire organisateur).
 
+## Offre fondateurs (lot D)
+
+- **Accorder** : back-office → Événements → carte de l'événement →
+  « Offre fondateur… » (admin). Avant la première vente de préférence :
+  les billets déjà vendus restent à 7 %. Badge « Fondateur 0 % » sur la
+  carte ; l'organisateur voit « Offre fondateur » dans la gestion de
+  l'événement.
+- **Plafond** : `FONDATEURS_MAX` (variable Render, défaut 5). Le texte de la
+  CGU (§ 6.1) doit dire la même chose.
+- **Contrôle** : `SELECT o.organizer_id, o.event_id, o.granted_at FROM
+  founder_offers o ORDER BY o.granted_at;`
+
 ## Événements d'exemple (lot C)
 
 - **Avant le push** (console Neon, production) : étape 1 de

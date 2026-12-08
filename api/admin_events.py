@@ -24,6 +24,9 @@ from models.ticket import Ticket
 from models.user import User
 from models.partner import CancellationRequest
 from schemas.event import EventDeactivateIn, EventRescheduleIn
+from core.founders import evenements_fondateurs
+from models.founder import FounderOffer
+from pydantic import BaseModel, Field
 from utils.slugs import event_id_to_slug
 
 router = APIRouter()
@@ -57,7 +60,7 @@ def _revenue(db: Session, event_ids, since: datetime = None) -> dict:
     return out
 
 
-def _item(e: Event, now: datetime, revenue: dict, boosted: set) -> dict:
+def _item(e: Event, now: datetime, revenue: dict, boosted: set, founders: set = frozenset()) -> dict:
     total = e.total_seats or 0
     sold = e.seats_sold or 0
     org = e.organizer_user
@@ -77,6 +80,8 @@ def _item(e: Event, now: datetime, revenue: dict, boosted: set) -> dict:
         "status": status_of(e, now),
         "is_active": bool(e.is_active),
         "is_boosted": e.id in boosted,
+        "is_demo": bool(e.is_demo),
+        "founder_offer": e.id in founders,   # offre fondateurs : commission organisateur 0 %
         "revenue_fcfa": revenue.get(e.id, 0),
         "deactivated_reason": e.deactivated_reason,
         "deactivated_at": e.deactivated_at,
@@ -154,7 +159,7 @@ def admin_list_events(
         "watch": _public(db).filter(watch_filter(now)).count(),
     }
     return {"total": total, "page": page, "limit": limit, "counts": counts, "kpis": kpis,
-            "items": [_item(e, now, revenue, boosted) for e in events]}
+            "items": [_item(e, now, revenue, boosted, evenements_fondateurs(db, ids)) for e in events]}
 
 
 def _load_public(db: Session, event_id: int, lock: bool = False) -> Event:
@@ -268,6 +273,79 @@ def reschedule_event(request: Request, event_id: int, data: EventRescheduleIn, b
                            data.reason, len(dest), "prévenu(s)" if data.notify_buyers else "NON prévenu(s)"))
     return {"ok": True, "status": status_of(e, datetime.utcnow()), "event_date": e.event_date,
             "location": e.location, "buyers_notified": len(dest) if data.notify_buyers else 0}
+
+
+class FounderOfferIn(BaseModel):
+    note: Optional[str] = Field(None, max_length=300)
+
+
+@router.post("/admin/events/{event_id}/founder")
+@limiter.limit("30/minute", key_func=user_key)
+def grant_founder_offer(request: Request, event_id: int, data: FounderOfferIn,
+                        db: Session = Depends(get_db), admin: User = Depends(get_current_admin)):
+    """Offre fondateurs (lot D, décision CTO 08/12/2026) : commission organisateur 0 % sur cet
+    événement, pour FONDATEURS_MAX organisateurs au plus, sur leur PREMIER événement payant.
+    S'applique aux ventes à venir (taux figé dans chaque paiement à l'initiation)."""
+    from core.config import settings
+
+    e = _load_public(db, event_id, lock=True)
+    if not e.is_active or e.is_demo or (e.event_date and e.event_date <= datetime.utcnow()):
+        raise HTTPException(409, "Événement retiré, d'exemple ou déjà commencé : offre impossible.")
+    org = db.get(User, e.organizer_id) if e.organizer_id else None
+    if not org or not org.is_active:
+        raise HTTPException(409, "Organisateur introuvable ou désactivé.")
+    # Verrou sur l'organisateur : deux attributions simultanées ne dépassent ni 1 par compte ni le plafond
+    db.query(User.id).filter(User.id == org.id).with_for_update().first()
+
+    offre = db.query(FounderOffer).filter(FounderOffer.organizer_id == org.id).with_for_update().first()
+    if offre and offre.event_id == e.id:
+        raise HTTPException(409, "Cet événement porte déjà l'offre fondateur.")
+    if offre:
+        # Déplacement possible seulement si l'ancien événement n'a rien vendu à 0 % ou a été annulé
+        ancien_vendu = db.query(Ticket.id).filter(Ticket.event_id == offre.event_id,
+                                                  Ticket.payment_status.in_(PAID)).first()
+        if ancien_vendu and not _annule(db, offre.event_id):
+            raise HTTPException(409, "L'offre est déjà utilisée sur l'événement n° %d (billets vendus)." % offre.event_id)
+    elif db.query(func.count(FounderOffer.id)).scalar() >= settings.FONDATEURS_MAX:
+        raise HTTPException(409, "Plafond atteint : %d organisateurs fondateurs." % settings.FONDATEURS_MAX)
+    # « Premier événement » : aucun AUTRE événement de l'organisateur avec des billets payés
+    autre = (db.query(Event.id).join(Ticket, Ticket.event_id == Event.id)
+             .filter(Event.organizer_id == org.id, Event.id != e.id, Ticket.payment_status.in_(PAID)).first())
+    if autre:
+        raise HTTPException(409, "Ce n'est pas son premier événement : l'événement n° %d a déjà des billets payés." % autre[0])
+
+    deja = db.query(func.count(Ticket.id)).filter(Ticket.event_id == e.id, Ticket.payment_status.in_(PAID)).scalar() or 0
+    ancien = offre.event_id if offre else None
+    if offre:
+        offre.event_id, offre.granted_by, offre.granted_at, offre.note = e.id, admin.id, datetime.utcnow(), data.note
+    else:
+        db.add(FounderOffer(organizer_id=org.id, event_id=e.id, granted_by=admin.id, note=data.note))
+    db.commit()
+    restantes = settings.FONDATEURS_MAX - (db.query(func.count(FounderOffer.id)).scalar() or 0)
+    log_security_event(db, "founder_offer_granted", request, admin.id,
+                       "#%d %s · organisateur %d%s · %d billet(s) déjà vendu(s) à 7 %%%s" % (
+                           e.id, (e.title or "")[:80], org.id,
+                           (" · déplacée depuis #%d" % ancien) if ancien else "", deja,
+                           (" · note : " + data.note) if data.note else ""))
+    return {"ok": True, "event_id": e.id, "organizer_id": org.id, "tickets_sold_before": deja,
+            "places_restantes": max(0, restantes),
+            "message": "Offre fondateur activée : 0 % de commission organisateur sur les prochaines ventes."
+                       + (" %d billet(s) déjà vendu(s) restent à 7 %%." % deja if deja else "")}
+
+
+@router.delete("/admin/events/{event_id}/founder")
+@limiter.limit("30/minute", key_func=user_key)
+def remove_founder_offer(request: Request, event_id: int, db: Session = Depends(get_db),
+                         admin: User = Depends(get_current_admin)):
+    """Retrait : les ventes déjà faites gardent leur taux (figé dans chaque paiement)."""
+    offre = db.query(FounderOffer).filter(FounderOffer.event_id == event_id).with_for_update().first()
+    if not offre:
+        raise HTTPException(404, "Pas d'offre fondateur sur cet événement.")
+    org_id = offre.organizer_id
+    db.delete(offre)
+    db.commit()
+    log_security_event(db, "founder_offer_removed", request, admin.id, "#%d · organisateur %d" % (event_id, org_id))
+    return {"ok": True}
 
 
 @router.put("/admin/events/{event_id}")

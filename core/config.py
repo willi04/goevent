@@ -60,6 +60,10 @@ class Settings(BaseSettings):
     # ── ENVIRONNEMENT ───────────────────────────────────────────
     ENV: str = "production"
 
+    # ── OFFRE FONDATEURS (lot D) ────────────────────────────────
+    # Nombre maximal d'organisateurs fondateurs (0 % de commission sur un événement).
+    FONDATEURS_MAX: int = 5
+
     # ── ÉVÉNEMENTS D'EXEMPLE (lot C) ────────────────────────────
     # Les exemples disparaissent des listes dès qu'il y a au moins ce nombre de vrais
     # événements publics à venir. Modifiable sur Render sans déploiement de code.

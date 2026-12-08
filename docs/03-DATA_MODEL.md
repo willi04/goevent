@@ -341,6 +341,19 @@ pour les boosts, `FBP-` pour les packs Facebook). Le statut suit un
 cycle proche de celui des tickets : `en_attente_om` → `actif` (boost)
 ou `en_attente_lancement` (pack FB).
 
+### `founder_offers` (offre fondateurs, lot D)
+
+Une ligne par organisateur fondateur (`organizer_id` unique) : l'événement
+qui porte la commission organisateur à 0 % (`event_id` unique),
+`granted_by`, `granted_at`, `note`. Posée et retirée par l'admin seulement
+(`POST | DELETE /admin/events/{id}/founder`, journaux
+`founder_offer_granted` / `founder_offer_removed`). Règles : au plus
+`FONDATEURS_MAX` lignes (défaut 5, variable Render) ; refus si un AUTRE
+événement de l'organisateur a des billets payés (premier événement
+payant) ; déplacement vers un autre événement seulement si l'ancien n'a
+rien vendu ou a été annulé. Le taux est figé dans chaque paiement :
+retirer l'offre ne change pas les ventes faites.
+
 ### `commissions`
 
 Commissions dues à l'équipe interne. Alimentée depuis le lot 4.5 par

@@ -162,7 +162,10 @@ Le backend (`api/payments.py::initiate_ngser_payment`) :
    Rejette avec 409 si le code est épuisé, invalide, ou si la
    réduction rend le montant nul (voir cas particulier ci-dessous).
 4. Calcule la commission (4% pour l'acheteur, 7% pour l'organisateur),
-   décompose le montant total.
+   décompose le montant total. Taux organisateur lu par
+   `core/founders.taux_organisateur` : 0 % si l'événement porte l'offre
+   fondateurs (table `founder_offers`, lot D), figé dans
+   `payments.organizer_amount` (la cagnotte suit sans autre calcul).
 5. Génère un `order_id` `EVT-<uuid>`.
 6. Crée l'enregistrement `Payment` (statut `pending`) et le `Ticket`
    (statut `en_attente_om`, `payment_ref = order_id`).

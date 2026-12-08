@@ -956,6 +956,11 @@
            ${!retraitOuvert && !isZero ? '<p class="text-xs text-amber-600 mt-2 font-medium relative z-10">⏳ Retrait possible 48 h après l\'événement' + (retraitOuvreLe ? ' (à partir du ' + retraitOuvreLe.toLocaleDateString('fr-FR') + ')' : '') + '</p>' : ''}
          </div>
  
+         ${eventData?.founder_offer ? `
+         <div class="w-full py-3 px-4 rounded-xl bg-green-50 text-green-800 text-sm border border-green-100 mb-4 flex items-center gap-2">
+           <span class="material-symbols-outlined text-[18px]">check_circle</span>
+           Offre fondateur : 0 % de commission organisateur sur cet événement.
+         </div>` : ""}
          <button data-on-click="${onClickAction}" ${btnPaiementDisabled}
            class="w-full py-4 rounded-xl font-bold transition-all flex items-center justify-center gap-2 mb-4 ${btnPaiementClass}">
            <span class="material-symbols-outlined text-[20px]">${iconBtn}</span>

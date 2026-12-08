@@ -8,7 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from fastapi import Header
-from core.config import settings, COMMISSION_BUYER_RATE, COMMISSION_ORGANIZER_RATE
+from core.config import settings, COMMISSION_BUYER_RATE
+from core.founders import taux_organisateur
 from core.reconcile import reconcile_pending_payments, expire_old_orphans
 from core.limiter import limiter
 
@@ -100,7 +101,8 @@ async def initiate_ngser_payment(
     # identique à l'affichage (checkout.html) et à la somme des Payment.amount.
     montant_billet = unit_total(prix_base, COMMISSION_BUYER_RATE)
     frais_acheteur = montant_billet - prix_base
-    frais_organisateur = prix_base * COMMISSION_ORGANIZER_RATE
+    # Offre fondateurs (lot D) : 0 % sur l'événement désigné, figé dans Payment.organizer_amount
+    frais_organisateur = prix_base * taux_organisateur(db, event.id)
     solde_orga = prix_base - frais_organisateur
     tes_benefices = frais_acheteur + frais_organisateur
     total_commande = montant_billet * qty

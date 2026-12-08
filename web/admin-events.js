@@ -1,7 +1,8 @@
 /**
  * admin-events.js — Onglet « Événements » du back-office (admin.html), lot 5.
  * Événements publics : indicateurs, recherche, statuts, cartes, désactivation motivée.
- * API : GET /admin/events?page=… · POST /admin/events/{id}/deactivate | reactivate | reschedule (admin).
+ * API : GET /admin/events?page=… · POST /admin/events/{id}/deactivate | reactivate | reschedule,
+ *       POST | DELETE /admin/events/{id}/founder (admin).
  */
 (function () {
   "use strict";
@@ -60,6 +61,10 @@
       else if (e.status !== "passe") {
         actions.push(el("button", { class: "px-3 py-2 rounded-xl text-xs font-bold bg-orange-50 text-orange-700 whitespace-nowrap",
           text: "Reporter…", onclick: function () { rescheduleSheet(e); } }));
+        if (e.founder_offer) actions.push(el("button", { class: "px-3 py-2 rounded-xl text-xs font-bold bg-gray-100 text-gray-700 whitespace-nowrap",
+          text: "Retirer l'offre fondateur", onclick: function () { founder(e, false); } }));
+        else if (!e.is_demo) actions.push(el("button", { class: "px-3 py-2 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 whitespace-nowrap",
+          text: "Offre fondateur…", onclick: function () { founder(e, true); } }));
         actions.push(el("button", { class: "px-3 py-2 rounded-xl text-xs font-bold bg-red-50 text-red-700 whitespace-nowrap",
           text: "Désactiver…", onclick: function () { deactivateSheet(e); } }));
       }
@@ -69,6 +74,8 @@
         el("div", { class: "flex items-center gap-2 flex-wrap mb-1" }, [
           el("span", { class: "px-2 py-0.5 rounded-full text-[11px] font-bold " + st[1], text: st[0] }),
           e.is_boosted ? el("span", { class: "px-2 py-0.5 rounded-full text-[11px] font-bold bg-orange-50 text-orange-700", text: "Boost actif" }) : null,
+          e.founder_offer ? el("span", { class: "px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700", text: "Fondateur 0 %" }) : null,
+          e.is_demo ? el("span", { class: "px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800", text: "Exemple" }) : null,
           el("span", { class: "text-xs text-gray-500", text: when(e.event_date) }),
         ]),
         el("p", { class: "font-black text-gray-900 text-[15px] lg:text-base truncate", text: e.title || "—" }),
@@ -238,6 +245,22 @@
     });
     document.body.appendChild(ov);
     date.focus();
+  }
+
+  // ── Offre fondateurs (lot D) : 0 % de commission organisateur sur cet événement ──
+  function founder(e, on) {
+    var msg = on
+      ? "Offre fondateur sur « " + e.title + " » (" + (e.organizer || "—") + ") ?\n\nCommission organisateur à 0 % sur les PROCHAINES ventes. " +
+        "Réservée à son premier événement payant ; nombre de fondateurs limité." +
+        (e.seats_sold > 0 ? "\n\n" + num(e.seats_sold) + " place(s) déjà vendue(s) restent à 7 %." : "")
+      : "Retirer l'offre fondateur de « " + e.title + " » ?\n\nLes ventes déjà faites gardent leur taux.";
+    if (!window.confirm(msg)) return;
+    var req = on ? btApi.post("/admin/events/" + e.id + "/founder", {}) : btApi.delete("/admin/events/" + e.id + "/founder");
+    req.then(function (res) {
+      toast(on ? (res.message || "Offre activée.") + (typeof res.places_restantes === "number" ? " Places restantes : " + res.places_restantes + "." : "")
+        : "Offre fondateur retirée.", "success");
+      load(true);
+    }).catch(function (ex) { toast(ex.message || "Erreur", "error"); });
   }
 
   function reactivate(e) {

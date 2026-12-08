@@ -18,13 +18,14 @@ from models.site_content import SiteContent, SitePageRevision, FaqItem, ZoneBloc
 from models.invitation import PrivateEventSettings, EventGuest, GuestCheckin, InvitationPack, EventSession, InvitationPage
 from models.invitation_catalog import InvFormula, InvPack, InvOption, InvDiscountCode, InvCatalogLog
 from models.invitation_quote import InvitationQuote, InvitationQuoteCounter
+from models.founder import FounderOffer
 
 
 __all__ = [
     "Base",
     "User", "SecurityLog", "PasswordReset",
     "AuthSession", "AuthRefreshToken", "AuthRevocation",
-    "Event", "Ticket",
+    "Event", "Ticket", "FounderOffer",
     "Payment", "PayoutRequest", "JobLease",
     "Favorite", "Follower", "Feedback",
     "PartnerRequest", "CancellationRequest",

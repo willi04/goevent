@@ -25,6 +25,8 @@ GET     /admin/diagnostics/client-ip                                 admin
 GET     /admin/events                                                admin
 PUT     /admin/events/{event_id}                                     admin
 POST    /admin/events/{event_id}/deactivate                          admin
+DELETE  /admin/events/{event_id}/founder                             admin
+POST    /admin/events/{event_id}/founder                             admin
 POST    /admin/events/{event_id}/reactivate                          admin
 POST    /admin/events/{event_id}/reschedule                          admin
 GET     /admin/fb-packages                                           equipe:cm

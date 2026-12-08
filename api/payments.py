@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from fastapi import Header
 from core.config import settings, COMMISSION_BUYER_RATE
 from core.founders import taux_organisateur
+from core.tiers import assert_places_categorie, exiger_categorie
 from core.reconcile import reconcile_pending_payments, expire_old_orphans
 from core.limiter import limiter
 
@@ -57,10 +58,9 @@ async def initiate_ngser_payment(
     # 2. Prix (tier éventuel ; un tarif inconnu n'est plus remplacé en silence)
     prix_base = float(event.price)
     tier_name = None
-    if data.tier_name and event.ticket_tiers:
-        tier = next((t for t in event.ticket_tiers if t.get("name") == data.tier_name), None)
-        if not tier:
-            raise HTTPException(400, "Catégorie de billet invalide")
+    tier = exiger_categorie(event, data.tier_name)          # lot F : obligatoire si catégories
+    if tier:
+        assert_places_categorie(db, event, tier, qty)       # places de la catégorie, sous verrou
         try:
             prix_base = float(tier.get("price", event.price))
         except (ValueError, TypeError):

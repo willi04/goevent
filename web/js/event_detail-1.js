@@ -483,6 +483,7 @@ function renderTiers() {
                    </div>
                    <div class="flex-1 min-w-0">
                        <p class="font-headline font-extrabold text-base leading-tight ${classesTexteTitre}">${_btEscapeHtml(tier.name)}</p>
+                       ${Number(tier.per_ticket) > 1 ? `<p class="text-[11px] font-bold ${classesTexteAcces}">1 billet = ${edN(Number(tier.per_ticket))} personnes</p>` : ""}
                        ${leftLine}
                    </div>
                    ${priceBlock}

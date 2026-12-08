@@ -119,9 +119,16 @@ Colonnes essentielles :
 - `seats_sold` : compteur des places réservées **ou** payées. Voir
   l'invariant critique ci-dessous.
 - `ticket_tiers` : colonne JSONB contenant la liste des catégories de
-  billets (nom, prix, quota). Format : `[{"name": "Standard", "price":
-  5000, "quantity": 100}, ...]`. Si vide ou nulle, l'événement utilise
-  uniquement la catégorie par défaut au prix `event.price`.
+  billets. Format unique (lot F, `schemas/event.py` + `core/tiers.py`) :
+  `[{"name": "Standard", "price": 5000, "seats": 100}, {"name": "Table",
+  "price": 60000, "seats": 10, "per_ticket": 6}]`. `seats` = billets de la
+  catégorie, appliqué à l'achat sous verrou (`assert_places_categorie` :
+  billets `en_attente_om`, `paye`, `paye_cash`, `reservation_cash` de la
+  catégorie) ; `per_ticket` = personnes par billet (un QR, N entrées).
+  Noms uniques, clés en liste blanche ; si toutes les catégories ont `seats`,
+  `total_seats` = leur somme et `price` = la moins chère. Ancien format
+  (`quantity`, `sold`) lu sans erreur. Événement à catégories : catégorie
+  obligatoire à l'achat. Vide : catégorie unique au prix `event.price`.
 - `is_active` : contrôle la visibilité publique. Un événement inactif
   n'apparaît plus dans les listes mais ses billets restent valables.
 - `deactivated_reason`, `deactivated_at`, `deactivated_by` (lot 5) :

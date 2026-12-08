@@ -1,7 +1,7 @@
 import math
 from datetime import datetime, timedelta, timezone
 from typing import Optional
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 import re
 
 # Rendus tels quels dans les cartes publiques (accueil, événements, fiche) :
@@ -77,7 +77,7 @@ class EventCreate(BaseModel):
         if len(v) > 20:
             raise ValueError("20 catégories de billets maximum")
         from bleach import clean
-        out = []
+        out, noms = [], set()
         for t in v:
             if not isinstance(t, dict):
                 raise ValueError("Catégorie de billet invalide")
@@ -90,8 +90,44 @@ class EventCreate(BaseModel):
                 raise ValueError(f"Prix invalide pour la catégorie {name}")
             if not math.isfinite(price) or price < 0 or price > 1_000_000:   # NaN passait les deux bornes
                 raise ValueError(f"Prix hors limites pour la catégorie {name}")
-            out.append({**t, "name": name, "price": price})
+            if name.casefold() in noms:   # même nom = catégorie introuvable à l'achat
+                raise ValueError(f"Catégorie en double : {name}")
+            noms.add(name.casefold())
+            d = {"name": name, "price": price}   # liste blanche (avant : clés libres conservées)
+            seats = t.get("seats", t.get("quantity"))
+            if seats not in (None, ""):
+                try:
+                    seats = int(seats)
+                except (TypeError, ValueError):
+                    raise ValueError(f"Nombre de places invalide pour la catégorie {name}")
+                if not 1 <= seats <= 100_000:
+                    raise ValueError(f"Nombre de places hors limites pour la catégorie {name}")
+                d["seats"] = seats
+            per = t.get("per_ticket")
+            if per not in (None, "", 1, "1"):
+                try:
+                    per = int(per)
+                except (TypeError, ValueError):
+                    raise ValueError(f"Personnes par billet invalide pour la catégorie {name}")
+                if not 1 <= per <= 50:
+                    raise ValueError(f"Personnes par billet : 1 à 50 ({name})")
+                if per > 1:
+                    d["per_ticket"] = per
+            out.append(d)
         return out
+
+    @model_validator(mode="after")
+    def coherence_categories(self):
+        # Prix de base = catégorie la moins chère ; capacité = somme des catégories si toutes
+        # sont plafonnées (sinon total_seats saisi). Lot F.
+        if self.ticket_tiers:
+            self.price = min(t["price"] for t in self.ticket_tiers)
+            if all("seats" in t for t in self.ticket_tiers):
+                total = sum(t["seats"] for t in self.ticket_tiers)
+                if total > 100_000:
+                    raise ValueError("100 000 places maximum au total")
+                self.total_seats = total
+        return self
 
 
 class EventDeactivateIn(BaseModel):

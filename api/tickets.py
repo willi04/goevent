@@ -18,6 +18,7 @@ from core.limiter import PUBLIC_IP_CEILING, limiter, qr_hash_key, user_key
 from utils.serializers import utc_iso
 from core.orders import MAX_FREE_PER_ACCOUNT, assert_account_limit, assert_can_buy, assert_capacity, assert_not_started
 from utils.locks import lock_event_for_booking
+from core.tiers import assert_places_categorie, exiger_categorie
 from utils.promo import lock_promo_for_use, compute_discount
 from core import invitations
 from core.database import get_db
@@ -169,10 +170,9 @@ def reserve_free_ticket(request: Request,
     assert_account_limit(db, current_user.id, event.id, qty, MAX_FREE_PER_ACCOUNT, ("paye", "paye_cash"))
 
     prix_base = float(event.price)
-    if data.tier_name and event.ticket_tiers:
-        tier = next((t for t in event.ticket_tiers if t.get("name") == data.tier_name), None)
-        if not tier:
-            raise HTTPException(400, "Catégorie de billet invalide")
+    tier = exiger_categorie(event, data.tier_name)          # lot F : obligatoire si catégories
+    if tier:
+        assert_places_categorie(db, event, tier, qty)       # places de la catégorie, sous verrou
         try:
             prix_base = float(tier.get("price", event.price))
         except (ValueError, TypeError):
@@ -212,7 +212,7 @@ def reserve_free_ticket(request: Request,
         payment_method="gratuit",
         payment_ref=order_ref,
         cash_amount=0,
-        tier_name=data.tier_name if data.tier_name and event.ticket_tiers else None,
+        tier_name=tier["name"] if tier else None,
     ) for _ in range(qty)]
     db.add_all(tickets)
     event.seats_sold += qty  # sous verrou lock_event_for_booking

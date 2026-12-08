@@ -20,6 +20,7 @@ from models.user import User
 from schemas.event import EventCreate, EventUpdate
 from core.event_categories import CATEGORIES, canonical, variants
 from core.event_query import exemples_masques, like, organisateur_actif, window
+from core.tiers import publics as tiers_publics
 from core.event_covers import est_integree, normaliser as normaliser_affiche, octets as affiche_octets, version as affiche_version
 from utils.serializers import _event_dict
 
@@ -243,7 +244,7 @@ def get_event_by_slug(slug: str, db: Session = Depends(get_db)):
                                    Event.visibility == "public", organisateur_actif()).first()
     if not event:
         raise HTTPException(404, "Événement introuvable")
-    return _event_dict(event)
+    return dict(_event_dict(event), ticket_tiers=tiers_publics(db, event))
 
 
 @router.get("/events/{event_id}/cover.jpg")
@@ -268,7 +269,7 @@ def get_event(event_id: int, db: Session = Depends(get_db)):
     e = db.query(Event).filter(Event.id == event_id, Event.visibility == "public").first()
     if not e:
         raise HTTPException(404, "Événement introuvable")
-    d = _event_dict(e)
+    d = dict(_event_dict(e), ticket_tiers=tiers_publics(db, e))   # places restantes par catégorie
     # Page lisible (détenteurs de billets), billetterie fermée si l'organisateur est désactivé
     if d.get("is_active") and e.organizer_id and \
             db.query(User.is_active).filter(User.id == e.organizer_id).scalar() is False:

@@ -219,32 +219,6 @@
    }
  };
  
- function addTierRow(isFirst = false) {
-   const container = document.getElementById("tiers-container");
-   const row = document.createElement("div");
-   // FIX : Utilisation d'une grille propre sur mobile qui devient une ligne sur PC
-   row.className =
-     "grid grid-cols-2 sm:flex sm:flex-row gap-2 sm:gap-3 items-center tier-row w-full p-3 sm:p-0 bg-white sm:bg-transparent rounded-xl border border-gray-200 sm:border-none";
-
-   const btnDelete = isFirst
-     ? `<div class="hidden sm:block w-10 sm:w-12 shrink-0"></div>`
-     : `<button type="button" data-on-click="removeParent(this)" class="w-full col-span-2 sm:w-auto p-2.5 sm:p-3 text-red-500 bg-red-50 hover:bg-red-100 rounded-xl transition-all shrink-0 active:scale-95 flex items-center justify-center gap-1"><span class="material-symbols-outlined" style="font-size:20px;">delete</span><span class="sm:hidden text-xs font-bold">Supprimer</span></button>`;
-
-   row.innerHTML = `
-             <div class="col-span-2 sm:flex-1 sm:min-w-[120px]">
-               <input type="text" class="tier-name w-full p-3.5 text-[13px] sm:text-[14px] font-semibold bg-gray-50 sm:bg-white border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all placeholder-gray-400" placeholder="Ex: VIP" value="${isFirst ? "Standard" : ""}" required>
-             </div>
-             <div class="w-full sm:w-[90px] sm:flex-1 sm:min-w-[100px]">
-               <input type="number" class="tier-price w-full p-3.5 text-[13px] sm:text-[14px] font-semibold bg-gray-50 sm:bg-white border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all placeholder-gray-400" placeholder="Prix" required>
-             </div>
-             <div class="w-full sm:w-[80px] sm:flex-1 sm:min-w-[100px]">
-               <input type="number" class="tier-seats w-full p-3.5 text-[13px] sm:text-[14px] font-semibold bg-gray-50 sm:bg-white border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all placeholder-gray-400" placeholder="Places" required>
-             </div>
-             ${btnDelete}
-         `;
-   container.appendChild(row);
- }
-
  function previewImage(event) {
    const file = event.target.files[0];
    const container = document.getElementById("image-preview-container");
@@ -569,9 +543,15 @@
      </div>
 
      <div class="w-full md:w-32">
-       <label class="block text-[10px] font-black uppercase text-gray-400 mb-1 tracking-widest">Places</label>
-       <input type="number" class="tier-seats w-full bg-white border-none rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 outline-none shadow-sm" 
+       <label class="block text-[10px] font-black uppercase text-gray-400 mb-1 tracking-widest">Billets</label>
+       <input type="number" min="1" class="tier-seats w-full bg-white border-none rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 outline-none shadow-sm" 
               placeholder="100">
+     </div>
+
+     <div class="w-full md:w-28">
+       <label class="block text-[10px] font-black uppercase text-gray-400 mb-1 tracking-widest">Pers./billet</label>
+       <input type="number" min="1" max="50" value="1" class="tier-per w-full bg-white border-none rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 outline-none shadow-sm"
+              title="Table de 6 : 6. Un seul QR, 6 personnes entrent.">
      </div>
 
      ${
@@ -629,13 +609,16 @@
          const nameInput = row.querySelector(".tier-name");
          const priceInput = row.querySelector(".tier-price");
          const seatsInput = row.querySelector(".tier-seats");
+         const perInput = row.querySelector(".tier-per");
 
          const name = nameInput ? nameInput.value.trim() : "";
          const price = priceInput ? parseFloat(priceInput.value) : 0;
          const seats = seatsInput ? parseInt(seatsInput.value) : 0;
+         const perTicket = perInput ? parseInt(perInput.value) || 1 : 1;
 
-         if (name && !isNaN(price) && !isNaN(seats)) {
-           categories.push({ name, price, seats });
+         // Lot F : le serveur applique maintenant ces places par catégorie (avant : ignorées)
+         if (name && !isNaN(price) && !isNaN(seats) && seats > 0) {
+           categories.push({ name, price, seats, per_ticket: perTicket });
            totalSeats += seats;
            if (basePrice === null || price < basePrice) basePrice = price;
          }

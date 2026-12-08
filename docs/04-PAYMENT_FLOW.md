@@ -157,6 +157,10 @@ Le backend (`api/payments.py::initiate_ngser_payment`) :
    disponible.
 2. Détermine le prix : soit `event.price` (tier par défaut), soit le
    prix du tier sélectionné dans `event.ticket_tiers`.
+2.bis Catégorie (lot F) : obligatoire si l'événement en a
+   (`core/tiers.exiger_categorie`), places de la catégorie contrôlées sous le
+   verrou de l'événement (`assert_places_categorie`, 409 sinon). Même règle
+   pour `POST /tickets/reserve-free`.
 3. Si un code promo est fourni : verrouille le code via
    `lock_promo_for_use`, applique la réduction via `compute_discount`.
    Rejette avec 409 si le code est épuisé, invalide, ou si la

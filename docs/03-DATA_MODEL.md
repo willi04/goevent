@@ -197,6 +197,11 @@ Colonnes essentielles :
                     paye (place encore libre, événement à venir)
                     ou annule_rembourse_en_attente (remboursement intégral)
 
+  Annulation d'événement acceptée (docs/04 § Flux 6) :
+    paye (Orange Money) ──▶ annule_rembourse_en_attente (prix du billet payé)
+    paye (gratuit)      ──▶ annule (rien à rembourser)
+    en_attente_om payé ensuite ──▶ annule_rembourse_en_attente (intégral)
+
                     ┌─────────────────┐
                     │ Réservation cash│
                     └────────┬────────┘

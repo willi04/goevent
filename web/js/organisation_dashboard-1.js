@@ -867,8 +867,10 @@
      const eventData = window.lastOrganizerStats?.events?.find(e => e.id === eventId);
      const eventDate = eventData?.event_date ? new Date(eventData.event_date) : null;
      const now = new Date();
-     // const eventTermine = eventDate && eventDate < now;
-     const eventTermine = true;
+     // Avant : `const eventTermine = true` en dur → bouton d'annulation jamais affiché,
+     // « Cet événement est terminé » sur tous les événements, même à venir.
+     const eventTermine = !!(eventDate && eventDate <= now);
+     const statutAnnulation = eventData?.cancellation_status || null;   // null | en_attente | traite
      // Retrait : 48 h après l'événement (règle serveur, core/payouts.py) — le serveur tranche, ceci informe
      const retraitOuvreLe = eventDate ? new Date(eventDate.getTime() + 48 * 3600 * 1000) : null;
      const retraitOuvert = !!(retraitOuvreLe && retraitOuvreLe <= now);
@@ -913,7 +915,30 @@
          onClickAction = "ouvrirModalPaiementCtx()";
      }
  
-     const peutAnnuler = !eventTermine;
+     const peutAnnuler = !eventTermine && !statutAnnulation;
+     let blocAnnulation;
+     if (statutAnnulation === "traite") {
+       blocAnnulation = `
+           <div class="w-full py-3 px-4 rounded-xl bg-red-50 text-red-600 text-center text-sm border border-red-100">
+             <span class="material-symbols-outlined text-[16px] align-middle">cancel</span> Événement annulé : GoEvent rembourse les acheteurs
+           </div>`;
+     } else if (statutAnnulation === "en_attente") {
+       blocAnnulation = `
+           <div class="w-full py-3 px-4 rounded-xl bg-orange-50 text-orange-800 text-center text-sm border border-orange-100">
+             <span class="material-symbols-outlined text-[16px] align-middle">hourglass_empty</span> Demande d'annulation en cours d'examen par GoEvent
+           </div>`;
+     } else if (peutAnnuler) {
+       blocAnnulation = `
+           <button data-on-click="ouvrirModalAnnulationCtx()" class="w-full py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 bg-red-50 text-red-600 hover:bg-red-100 active:scale-95 border border-red-100">
+             <span class="material-symbols-outlined text-[20px]">cancel</span>
+             Annuler l'événement
+           </button>`;
+     } else {
+       blocAnnulation = `
+           <div class="w-full py-3 px-4 rounded-xl bg-gray-50 text-gray-500 text-center text-sm border border-gray-100">
+             <span class="material-symbols-outlined text-[16px] align-middle">info</span> Cet événement est terminé
+           </div>`;
+     }
      const dateInfo = eventDate ? `<p class="text-xs text-gray-500 mt-2">📅 ${eventTermine ? 'Terminé le' : 'Prévu le'} ${eventDate.toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' })}</p>` : '';
  
      const modalContent = `
@@ -942,16 +967,7 @@
            Partager l'événement
          </button>
          
-         ${peutAnnuler ? `
-           <button data-on-click="ouvrirModalAnnulationCtx()" class="w-full py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 bg-red-50 text-red-600 hover:bg-red-100 active:scale-95 border border-red-100">
-             <span class="material-symbols-outlined text-[20px]">cancel</span>
-             Annuler l'événement
-           </button>
-         ` : `
-           <div class="w-full py-3 px-4 rounded-xl bg-gray-50 text-gray-500 text-center text-sm border border-gray-100">
-             <span class="material-symbols-outlined text-[16px] align-middle">info</span> Cet événement est terminé
-           </div>
-         `}
+         ${blocAnnulation}
        </div>
      `;
  
@@ -1087,7 +1103,7 @@
              
              <div class="bg-orange-50 p-4 rounded-2xl border border-orange-100 mb-6">
                  <p class="text-xs text-orange-800 font-medium leading-relaxed">
-                     <strong>Attention :</strong> L'annulation est une action sérieuse. L'argent des acheteurs devra leur être reversé intégralement.
+                     <strong>Attention :</strong> l'annulation est définitive une fois acceptée par GoEvent. Les acheteurs sont alors remboursés du prix de leur billet (hors frais de service) et la cagnotte de cet événement ne vous est pas versée.
                  </p>
              </div>
 
@@ -1165,7 +1181,6 @@
 
      if (window.currentCancelModal) window.currentCancelModal.remove();
 
-     // Le message de confirmation exact demandé
      btModal(`
              <div class="text-center p-4">
                  <div class="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4 text-green-600 shadow-inner">
@@ -1173,13 +1188,15 @@
                  </div>
                  <h3 class="text-xl font-black font-headline text-gray-900 mb-2">Demande soumise avec succès</h3>
                  <p class="text-sm text-gray-600 font-medium leading-relaxed mb-6">
-                     Votre demande d'annulation est soumis, ceci sera traité dans les 48h. Notez que l'argent des achèteurs va t'être reversé dans leur compte.
+                     Votre demande d'annulation est envoyée. L'équipe GoEvent l'examine sous 48 h. Si elle est acceptée, les acheteurs sont prévenus et remboursés par GoEvent, et la cagnotte de cet événement ne vous est pas versée.
                  </p>
                  <button data-on-click="closeClosest(this, '.bt-overlay')" class="w-full py-4 bg-gray-900 text-white rounded-xl font-bold hover:bg-gray-800 transition-all active:scale-95 shadow-md">
                      J'ai compris
                  </button>
              </div>
          `);
+     // Statut « en cours d'examen » visible dans la gestion de l'événement
+     if (typeof loadOrganizerStats === "function") loadOrganizerStats().catch(() => {});
    } catch (error) {
      if (typeof btToast === "function")
        btToast(error.message || "Erreur lors de l'envoi", "error");

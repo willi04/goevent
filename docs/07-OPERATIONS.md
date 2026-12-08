@@ -514,6 +514,10 @@ de navigateur (`chrome-extension://…`, `moz-extension://…`) est à ignorer.
 `payout_phone_changed` (numéro de destination des fonds modifié),
 `scan_forbidden` (tentative de scan hors de son event), `account_locked`,
 `login_failed`, `free_ticket`, `agent_removed`.
+Annulations : `event_cancel_requested` (demande de l'organisateur, e-mail
+aux admins), `event_cancelled_with_refunds` (décision admin),
+`cancelled_event_payment_refund` (paiement abouti après l'annulation :
+remboursement intégral à verser, onglet Remboursements).
 Double authentification : `login_pin_ok_mfa_pending` (PIN juste, code
 attendu), `mfa_failed` (code faux), `2fa_enabled`, `2fa_disabled`,
 `2fa_recovery_regenerated`, `staff_2fa_reset` ; `login_success` précise

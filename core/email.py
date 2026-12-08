@@ -167,8 +167,8 @@ def envoyer_mail_code(email_client, code_secret):
 def envoyer_mail_annulation(email_client, nom_client, event_title, amount, is_refund):
     """
     Email de notification d'annulation.
-    is_refund=True  → message avec annonce de remboursement sous 7 jours
-    is_refund=False → message simple (cas réservation cash non payée)
+    is_refund=True  → annonce du remboursement (délai de la politique de remboursement § 2.1)
+    is_refund=False → rien n'avait été payé (billet gratuit, ancienne réservation cash)
     """
     if not settings.SENDER_EMAIL or not settings.SENDER_PASSWORD:
         print("⚠️ Email credentials missing, skipping email")
@@ -177,7 +177,8 @@ def envoyer_mail_annulation(email_client, nom_client, event_title, amount, is_re
     msg = MIMEMultipart()
     msg["From"] = f"GoEvent <{settings.SENDER_EMAIL}>"
     msg["To"] = email_client
-    msg["Subject"] = f"❌ Événement annulé : {event_title}"
+    msg["Subject"] = "❌ Événement annulé : " + " ".join(str(event_title or "").split())[:120]
+    nom_client, event_title = _esc(nom_client), _esc(event_title)   # saisis par des tiers
 
     if is_refund:
         refund_block = f"""
@@ -185,7 +186,7 @@ def envoyer_mail_annulation(email_client, nom_client, event_title, amount, is_re
                 <p style="color: #00502c; font-size: 13px; margin: 0; font-weight: bold;">💰 REMBOURSEMENT</p>
                 <p style="color: #1a1c1c; font-size: 14px; margin: 8px 0 0 0;">
                     Le montant de <strong>{int(amount)} FCFA</strong> vous sera reversé sur votre compte Orange Money
-                    dans un délai de <strong>7 jours ouvrés</strong>.
+                    dans un délai maximal de <strong>14 jours ouvrables</strong>.
                 </p>
                 <p style="color: #6b7280; font-size: 11px; margin: 8px 0 0 0;">
                     Note : les frais de service (4%) ne sont pas remboursés conformément à nos CGU.
@@ -197,7 +198,7 @@ def envoyer_mail_annulation(email_client, nom_client, event_title, amount, is_re
             <div style="background-color: #fff7ed; border-left: 4px solid #f97316; padding: 15px; margin: 25px 0; text-align: left;">
                 <p style="color: #c2410c; font-size: 13px; margin: 0; font-weight: bold;">ℹ️ INFORMATION</p>
                 <p style="color: #1a1c1c; font-size: 14px; margin: 8px 0 0 0;">
-                    Votre réservation cash est annulée. Aucun paiement n'avait été effectué, aucun remboursement n'est nécessaire.
+                    Votre billet est annulé. Aucun paiement n'avait été effectué pour ce billet : aucun remboursement n'est nécessaire.
                 </p>
             </div>
         """
@@ -319,3 +320,39 @@ def envoyer_alerte_numero_retrait(email_orga, nom_orga, ancien, nouveau, montant
         server.quit()
     except Exception as e:
         print(f"❌ Erreur e-mail alerte numéro de retrait : {e}")
+
+def envoyer_alerte_annulation_admin(destinataires, nom_orga, event_title, event_id, event_date, billets_payes):
+    """Alerte l'équipe : un organisateur demande l'annulation d'un événement (à traiter dans
+    Back-office → Annulations). Avant : un print() dans les logs, personne n'était prévenu."""
+    if not settings.SENDER_EMAIL or not settings.SENDER_PASSWORD:
+        print("⚠️ Email credentials missing, skipping email")
+        return
+    quand = event_date.strftime("%d/%m/%Y %H:%M") + " UTC" if event_date else "date inconnue"
+    html_body = f"""
+    <html><body style="font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px;">
+      <div style="background:#ffffff; max-width:500px; margin:0 auto; padding:30px; border-radius:20px; border:1px solid #e2e2e2;">
+        <h2 style="color:#00502c; margin:0 0 5px 0;">GoEvent — équipe</h2>
+        <p style="color:#1a1c1c; font-size:15px;">Demande d'annulation à traiter</p>
+        <div style="background:#fef2f2; border-left:4px solid #b91c1c; padding:12px 15px; margin:20px 0;">
+          <p style="color:#1a1c1c; font-size:14px; margin:0;"><strong>{_esc(event_title)}</strong> (n° {int(event_id)})</p>
+          <p style="color:#4b5563; font-size:13px; margin:6px 0 0 0;">Organisateur : {_esc(nom_orga)}<br>
+          Date : {_esc(quand)}<br>Billets payés : {int(billets_payes)}</p>
+        </div>
+        <p style="color:#4b5563; font-size:14px; line-height:1.6;">Motif et décision : back-office → Annulations.</p>
+      </div>
+    </body></html>
+    """
+    for dest in destinataires:
+        msg = MIMEMultipart()
+        msg["From"] = f"GoEvent <{settings.SENDER_EMAIL}>"
+        msg["To"] = dest
+        msg["Subject"] = "Demande d'annulation : " + " ".join(str(event_title or "").split())[:80]
+        msg.attach(MIMEText(html_body, "html"))
+        try:
+            server = smtplib.SMTP("smtp.gmail.com", 587, timeout=10)
+            server.starttls()
+            server.login(settings.SENDER_EMAIL, settings.SENDER_PASSWORD)
+            server.send_message(msg)
+            server.quit()
+        except Exception as e:
+            print(f"❌ Erreur e-mail alerte annulation : {e}")

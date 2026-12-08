@@ -429,6 +429,39 @@ métier de mise à jour (activation du boost, lancement de la campagne
 FB) est portée par `_process_boost` et `_process_fbpack` dans
 `core/payment_processing.py`.
 
+## Flux 6 : Annulation d'un événement
+
+1. **Demande** (`POST /organizer/events/{id}/cancel-request`, organisateur
+   propriétaire) : motif de 100 à 3 000 caractères, événement pas encore
+   commencé (après le début, c'est un litige : support), une seule demande
+   `en_attente` ou `traite` par événement (sinon 409), 10/h par compte.
+   Tracée (`event_cancel_requested`) ; e-mail d'alerte à chaque admin actif
+   ayant une adresse. Le statut (`cancellation_status` : `en_attente` |
+   `traite`) est renvoyé par `GET /organizer/stats` et affiché dans la
+   gestion de l'événement.
+2. **Décision** (`POST /admin/cancellations/{id}/approve`, admin) : refus
+   si un retrait est `paye` ou `en_cours` ; retraits `en_attente` → `annule`.
+   - Billet payé Orange Money : 1 `refund_request` au **prix du billet payé**
+     (`payments.base_price`, promo déduite ; à défaut `tickets.cash_amount`),
+     frais de service exclus (politique de remboursement § 2.1). Billet →
+     `annule_rembourse_en_attente`, paiement → `refund_pending`.
+   - Billet gratuit (`payment_method = "gratuit"`) : `annule`, **aucun
+     remboursement**. Avant le 08/12/2026, `cash_amount or event.price`
+     remboursait un billet gratuit au prix catalogue.
+   - Montant payé introuvable sur un billet payé → **409, rien n'est
+     modifié** (jamais de repli sur `event.price`).
+   - Commande `en_attente_om` : laissée au webhook / à la réconciliation.
+     Si elle aboutit, `_process_ticket` voit l'annulation (`_evenement_annule` :
+     demande `traite`) et crée un remboursement **intégral** (montant débité),
+     place et promo libérées (`cancelled_event_payment_refund`). Sinon,
+     libération habituelle.
+   - Événement `is_active = False`, demande `traite`, e-mails aux acheteurs
+     envoyés après la réponse (`BackgroundTasks`).
+3. **Versement** des remboursements : onglet Remboursements (admin).
+
+Un événement seulement **retiré du site** par l'équipe (lot 5) n'est pas
+annulé : ses billets restent valables et sa cagnotte reste payable.
+
 ## Table synoptique des mécanismes anti-perte
 
 Le tableau ci-dessous résume, pour chaque risque identifié, le mécanisme
@@ -445,6 +478,8 @@ qui le protège.
 | Cron non exécuté | cron-job.org toutes les 5 min + GitHub Actions en secours, secret `RECONCILE_SECRET` comparé en temps constant, bail `job_leases` (un passage à la fois) | `api/payments.py::trigger_reconcile`, `core/reconcile.py` |
 | Montant NGSER absent / illisible | Fail-closed : ni validé ni libéré, alerte `ngser_amount_missing` | `core/payment_processing.py` |
 | Paiement après libération de la place | Réactivation si possible, sinon remboursement intégral | `core/payment_processing.py::_process_late_ticket` |
+| Paiement abouti sur un événement annulé | Remboursement intégral, aucun billet délivré | `core/payment_processing.py::_process_ticket` |
+| Billet gratuit remboursé à l'annulation | Remboursement = prix payé (`base_price`), gratuit exclu, montant introuvable → 409 | `api/admin.py::approve_cancellation` |
 | Retrait gonflé / NaN / avant l'événement | Montant calculé serveur, valeurs finies, 48 h, recontrôle à la validation, numéro figé | `core/payouts.py`, `api/admin.py::validate_payout` |
 | Checkout OM abandonné >24h | `expire_old_orphans` (check final NGSER puis libération), appelé par `/admin/reconcile` | `core/reconcile.py` |
 | Incohérence entre montant demandé et payé | Vérification `abs(recu - attendu) > 1` FCFA, rejet | `core/payment_processing.py` |

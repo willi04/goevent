@@ -184,6 +184,21 @@ def _process_ticket(db, order_id, code, transaction_amount=None):
             print(f"🚨 process_ngser : montant incohérent {order_id} reçu={recu} attendu={attendu}.")
             return {"action": "rejected_amount", "received": recu, "expected": attendu}
 
+        if _evenement_annule(db, pending[0].event_id):
+            # Paiement abouti PENDANT ou APRÈS l'annulation (demande traitée) : aucun billet n'est
+            # délivré pour un événement annulé → remboursement intégral, place et promo libérées.
+            if not all(t.id in by_ticket for t in pending):
+                return _alerte_montant_absent(db, "TICKET ANNULÉ", order_id, transaction_amount)
+            for t in pending:
+                release_promo_usage(db, t.id)
+            ev = lock_event_for_release(db, pending[0].event_id)
+            if ev:
+                ev.seats_sold = max(0, (ev.seats_sold or 0) - len(pending))
+            _rembourser_commande(db, order_id, pending, by_ticket, ev, recu, "cancelled_event_payment_refund",
+                                 "Paiement reçu après l'annulation de l'événement")
+            print(f"💸 process_ngser : {order_id} payé sur un événement annulé → {len(pending)} remboursement(s).")
+            return {"action": "cancelled_event_refund", "ticket_ids": ids}
+
         for t in pending:
             t.payment_status = "paye"
             p = by_ticket.get(t.id)
@@ -226,7 +241,6 @@ def _process_late_ticket(db, order_id, released, transaction_amount):
     Décision CTO (29/11) : billets réactivés s'il reste les places et que l'événement n'a pas
     commencé ; sinon remboursement intégral (montant débité) créé pour l'admin. Idempotent :
     les billets quittent les statuts « libérés » dans les deux cas."""
-    from models.refund import RefundRequest
     from core.security import log_security_event
 
     payments = db.query(Payment).filter(Payment.transaction_id == order_id).all()
@@ -262,24 +276,43 @@ def _process_late_ticket(db, order_id, released, transaction_amount):
         print(f"✅⏰ process_ngser : paiement tardif {order_id} → {n} billet(s) réactivé(s).")
         return {"action": "late_reinstated", "ticket_ids": ids}
 
-    user = db.query(User).filter(User.id == released[0].user_id).first()
-    for t in released:
+    _rembourser_commande(db, order_id, released, by_ticket, event, recu, "late_payment_refund",
+                         "Paiement reçu après libération de la place")
+    print(f"💸⏰ process_ngser : paiement tardif {order_id} → {n} remboursement(s) à effectuer.")
+    return {"action": "late_refund", "ticket_ids": ids}
+
+
+def _evenement_annule(db, event_id) -> bool:
+    """Annulation ACCEPTÉE par l'admin (demande « traite »). Un événement seulement retiré du site
+    (is_active = False, lot 5) n'est pas annulé : ses billets restent valables."""
+    from models.partner import CancellationRequest
+    return db.query(CancellationRequest.id).filter(
+        CancellationRequest.event_id == event_id, CancellationRequest.status == "traite",
+    ).first() is not None
+
+
+def _rembourser_commande(db, order_id, tickets, by_ticket, event, recu, log_type, note):
+    """Fan débité sans billet délivrable : une demande de remboursement INTÉGRAL (montant débité,
+    frais compris) par billet, à verser par l'admin. Commit ici (process_ngser_response finit par rollback)."""
+    from models.refund import RefundRequest
+    from core.security import log_security_event
+
+    user = db.query(User).filter(User.id == tickets[0].user_id).first()
+    for t in tickets:
         p = by_ticket[t.id]
         db.add(RefundRequest(
             ticket_id=t.id, user_id=t.user_id, event_id=t.event_id,
             event_title=(event.title if event else "Événement")[:500],
-            amount=float(p.amount or 0),   # faute de délai côté GoEvent : remboursement intégral
+            amount=float(p.amount or 0),
             phone_number=((user.orange_money or user.phone_number) if user else "")[:20] or "inconnu",
             status="a_rembourser",
-            admin_note=f"Paiement reçu après libération de la place ({order_id}) : remboursement intégral.",
+            admin_note=f"{note} ({order_id}) : remboursement intégral.",
         ))
         t.payment_status = "annule_rembourse_en_attente"
         p.status = "refund_pending"
     db.commit()
-    log_security_event(db, "late_payment_refund", None, released[0].user_id,
-                       f"{order_id} : {n} remboursement(s) créé(s), {int(recu)} FCFA")
-    print(f"💸⏰ process_ngser : paiement tardif {order_id} → {n} remboursement(s) à effectuer.")
-    return {"action": "late_refund", "ticket_ids": ids}
+    log_security_event(db, log_type, None, tickets[0].user_id,
+                       f"{order_id} : {len(tickets)} remboursement(s) créé(s), {int(recu)} FCFA")
 
 
 def _process_boost(db, order_id, code, transaction_amount=None):

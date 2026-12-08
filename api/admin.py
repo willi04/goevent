@@ -6,7 +6,7 @@ Toutes les routes exigent role == "admin".
 """
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -309,19 +309,24 @@ def get_admin_cancellations(db: Session = Depends(get_db), current_user: User = 
 
 @router.post("/admin/cancellations/{request_id}/approve")
 @limiter.limit("20/minute")
-def approve_cancellation(request_id: int, request: Request, db: Session = Depends(get_db),
-                         current_user: User = Depends(get_current_admin)):
+def approve_cancellation(request_id: int, request: Request, background_tasks: BackgroundTasks,
+                         db: Session = Depends(get_db), current_user: User = Depends(get_current_admin)):
     """
     Annulation propre avec création des demandes de remboursement.
     - Refuse si un payout 'paye' existe (l'orga a déjà touché → cas litigieux à traiter manuellement)
-    - Crée 1 RefundRequest par ticket payé en ligne (paye + paye_cash)
-    - Email "événement annulé" pour tous les acheteurs (payés + réservations cash)
-    - Ne supprime RIEN : event passe is_active=False, status sémantique 'annule'
+    - 1 RefundRequest par billet PAYÉ (Orange Money : prix du billet payé, frais de service exclus ;
+      cash historique : montant encaissé). Billet gratuit : annulé, rien à rembourser.
+    - Montant introuvable sur un billet payé → 409, rien n'est modifié (fail-closed, jamais event.price)
+    - Commande en cours de paiement (en_attente_om) : laissée au webhook / à la réconciliation, qui
+      la rembourse intégralement si elle aboutit (core/payment_processing._evenement_annule)
+    - E-mails « événement annulé » envoyés après la réponse (BackgroundTasks)
+    - Ne supprime RIEN : event passe is_active=False, demande 'traite'
     """
     from models.refund import RefundRequest
     from core.email import envoyer_mail_annulation
-    
-    cancel_req = db.query(CancellationRequest).filter(CancellationRequest.id == request_id).first()
+    from core.payouts import montant_fini
+
+    cancel_req = db.query(CancellationRequest).filter(CancellationRequest.id == request_id).with_for_update().first()
     if not cancel_req:
         raise HTTPException(404, "Demande introuvable")
     if cancel_req.status == "traite":
@@ -349,119 +354,103 @@ def approve_cancellation(request_id: int, request: Request, db: Session = Depend
         raise HTTPException(409, "Impossible d'annuler maintenant : un retrait est en cours de virement. "
                                  "Réessayez après sa confirmation (quelques minutes).")
 
+    # Verrou sur les billets : un webhook qui valide une commande au même instant attend la décision
+    # (puis voit l'annulation et rembourse), ou l'a déjà commitée et le billet est relu « paye ».
+    tickets = db.query(Ticket).filter(
+        Ticket.event_id == event.id,
+        Ticket.payment_status.in_(("paye", "paye_cash", "reservation_cash", "en_attente_om")),
+    ).order_by(Ticket.id).with_for_update().all()
+    gratuits = [t for t in tickets if t.payment_status == "paye" and t.payment_method == "gratuit"]
+    payes_om = [t for t in tickets if t.payment_status == "paye" and t.payment_method != "gratuit"]
+    payes_cash = [t for t in tickets if t.payment_status == "paye_cash"]
+    reservations_cash = [t for t in tickets if t.payment_status == "reservation_cash"]
+    en_cours = sum(1 for t in tickets if t.payment_status == "en_attente_om")
+
+    # Paiements des billets en UNE requête
+    om_ids = [t.id for t in payes_om]
+    payments_map = {p.ticket_id: p for p in db.query(Payment).filter(Payment.ticket_id.in_(om_ids)).all()} \
+        if om_ids else {}
+
+    # Montants AVANT toute écriture : prix du billet payé (promo déduite), jamais le prix catalogue.
+    # Avant : `cash_amount or event.price` → un billet gratuit (0) était remboursé au prix plein.
+    montants, illisibles = {}, []
+    for t in payes_om:
+        p = payments_map.get(t.id)
+        v = montant_fini(p.base_price) if p else montant_fini(t.cash_amount)
+        if v is None or v < 0:
+            illisibles.append(t.id)
+        else:
+            montants[t.id] = v
+    for t in payes_cash:
+        v = montant_fini(t.cash_amount)
+        if v is None or v < 0:
+            illisibles.append(t.id)
+        else:
+            montants[t.id] = v
+    if illisibles:
+        raise HTTPException(409, "Montant payé introuvable pour les billets %s : vérification manuelle "
+                                 "avant annulation (rien n'a été modifié)." % ", ".join("#%d" % i for i in illisibles[:20]))
+
     # 🔒 GARDE : annuler les payouts en_attente sur cet event
     db.query(PayoutRequest).filter(
         PayoutRequest.event_id == event.id,
         PayoutRequest.status == "en_attente",
     ).update({"status": "annule"})
 
-    # Récupération des tickets concernés (payés ou réservés cash)
-    tickets_paye_online = db.query(Ticket).filter(
-        Ticket.event_id == event.id,
-        Ticket.payment_status == "paye",
-    ).all()
-    
-    tickets_paye_cash = db.query(Ticket).filter(
-        Ticket.event_id == event.id,
-        Ticket.payment_status == "paye_cash",
-    ).all()
-    
-    tickets_reservation_cash = db.query(Ticket).filter(
-        Ticket.event_id == event.id,
-        Ticket.payment_status == "reservation_cash",
-    ).all()
-
-    # Résolution des users en une requête (anti N+1)
-    user_ids = {t.user_id for t in tickets_paye_online + tickets_paye_cash + tickets_reservation_cash}
-    users_map = {}
-    if user_ids:
-        users = db.query(User).filter(User.id.in_(user_ids)).all()
-        users_map = {u.id: u for u in users}
+    user_ids = {t.user_id for t in tickets}
+    users_map = {u.id: u for u in db.query(User).filter(User.id.in_(user_ids)).all()} if user_ids else {}
 
     refunds_created = 0
     emails_queued = []
-    # Paiements des billets en UNE requête (avant : une par billet dans la boucle)
-    online_ids = [t.id for t in tickets_paye_online]
-    payments_map = {p.ticket_id: p for p in db.query(Payment).filter(Payment.ticket_id.in_(online_ids)).all()} \
-        if online_ids else {}
-
-    # 1. Remboursements pour les paiements Orange Money en ligne
-    #    On rembourse uniquement le prix de base (pas les 4% frais GoEvent)
-    for ticket in tickets_paye_online:
-        user = users_map.get(ticket.user_id)
+    for t in payes_om + payes_cash:
+        user = users_map.get(t.user_id)
         if not user:
             continue
-        
-        payment = payments_map.get(ticket.id)
-        prix_base = payment.base_price if payment else (ticket.cash_amount or event.price)
-        
-        refund = RefundRequest(
-            ticket_id=ticket.id,
+        cash = t.payment_status == "paye_cash"
+        db.add(RefundRequest(
+            ticket_id=t.id,
             user_id=user.id,
             event_id=event.id,
             event_title=event.title,
-            amount=prix_base,
+            amount=montants[t.id],
             phone_number=user.orange_money or user.phone_number,
             status="a_rembourser",
-        )
-        db.add(refund)
-        ticket.payment_status = "annule_rembourse_en_attente"
-        if payment:
-            payment.status = "refund_pending"
+            admin_note="Payé cash à l'agent — remboursement à effectuer par l'organisateur ou GoEvent" if cash else None,
+        ))
+        t.payment_status = "annule_rembourse_en_attente"
+        p = payments_map.get(t.id)
+        if p:
+            p.status = "refund_pending"
         refunds_created += 1
-        emails_queued.append((user.email, user.full_name, event.title, prix_base, True))
+        emails_queued.append((user.email, user.full_name, event.title, montants[t.id], True))
 
-    # 2. Remboursements pour les paiements cash (encaissés par l'agent)
-    for ticket in tickets_paye_cash:
-        user = users_map.get(ticket.user_id)
-        if not user:
-            continue
-        prix_cash = ticket.cash_amount or event.price
-        
-        refund = RefundRequest(
-            ticket_id=ticket.id,
-            user_id=user.id,
-            event_id=event.id,
-            event_title=event.title,
-            amount=prix_cash,
-            phone_number=user.orange_money or user.phone_number,
-            status="a_rembourser",
-            admin_note="Payé cash à l'agent — remboursement à effectuer par l'organisateur ou GoEvent",
-        )
-        db.add(refund)
-        ticket.payment_status = "annule_rembourse_en_attente"
-        refunds_created += 1
-        emails_queued.append((user.email, user.full_name, event.title, prix_cash, True))
-
-    # 3. Réservations cash : juste libérer + email, pas de remboursement
-    for ticket in tickets_reservation_cash:
-        user = users_map.get(ticket.user_id)
-        ticket.payment_status = "annule"
+    # Billets gratuits et anciennes réservations cash : rien n'a été payé, rien à rembourser
+    for t in gratuits + reservations_cash:
+        t.payment_status = "annule"
+        user = users_map.get(t.user_id)
         if user:
             emails_queued.append((user.email, user.full_name, event.title, 0, False))
 
-    # 4. Désactivation de l'event (PAS de suppression)
     event.is_active = False
     cancel_req.status = "traite"
     db.commit()
 
-    # 5. Envoi des emails (best-effort, ne bloque pas la transaction)
     for email, name, title, amount, is_refund in emails_queued:
         if email:
-            try:
-                envoyer_mail_annulation(email, name, title, amount, is_refund)
-            except Exception as e:
-                print(f"⚠️ Email annulation échoué pour {email}: {e}")
+            background_tasks.add_task(envoyer_mail_annulation, email, name, title, amount, is_refund)
 
     log_security_event(db, "event_cancelled_with_refunds", request, current_user.id,
-                       f"Event #{event.id} annulé, {refunds_created} remboursements créés")
+                       f"Event #{event.id} annulé : {refunds_created} remboursement(s), "
+                       f"{len(gratuits)} billet(s) gratuit(s) annulé(s), {en_cours} paiement(s) en cours")
 
     return {
         "message": "Annulation traitée.",
         "refunds_created": refunds_created,
-        "emails_sent": len(emails_queued),
+        "free_tickets_cancelled": len(gratuits),
+        "pending_payments": en_cours,
+        "emails_sent": sum(1 for e in emails_queued if e[0]),
     }
-                             
+
 # ── LOGS DE SÉCURITÉ ────────────────────────────────────────────
 @router.get("/admin/security-logs")
 def get_security_logs(

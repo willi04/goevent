@@ -10,7 +10,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from core.database import get_db
-from core.limiter import limiter
+from core.limiter import limiter, user_key
 from core.security import get_current_user, log_security_event, hash_pin
 from core.auth_sessions import revoke_all
 from models.event import Event
@@ -18,7 +18,7 @@ from models.ticket import Ticket
 from models.user import User
 from models.payment import Payment, PayoutRequest
 from core.payouts import cagnottes_retirables, controle_retrait
-from core.email import envoyer_alerte_numero_retrait
+from core.email import envoyer_alerte_annulation_admin, envoyer_alerte_numero_retrait
 from models.partner import CancellationRequest
 from schemas.partner import CancelRequestCreate
 from schemas.auth import AgentCreate
@@ -123,6 +123,15 @@ def organizer_stats(db: Session = Depends(get_db), current_user: User = Depends(
     cagnottes = cagnottes_retirables(db, [e.id for e in events])   # une requête (avant : une par événement)
     total_cagnotte_globale = sum(cagnottes.values())
 
+    # Statut de la demande d'annulation par événement (une requête) : « traite » prime sur « en_attente »
+    annulations = {}
+    if events:
+        for eid, st in db.query(CancellationRequest.event_id, CancellationRequest.status).filter(
+                CancellationRequest.event_id.in_([e.id for e in events]),
+                CancellationRequest.status.in_(("en_attente", "traite"))).all():
+            if annulations.get(eid) != "traite":
+                annulations[eid] = st
+
     # Tri par event_date DESC (plus proche/futur d'abord, passés à la fin).
     # Cohérent avec le tri appliqué côté front dans organisation_dashboard.html
     # section "Mes événements" — évite un tri côté client sur données partielles.
@@ -141,6 +150,7 @@ def organizer_stats(db: Session = Depends(get_db), current_user: User = Depends(
             **_event_dict(e),
             "revenue": e.seats_sold * e.price,
             "cagnotte": cagnotte_event,
+            "cancellation_status": annulations.get(e.id),   # None | en_attente | traite
             "fill_rate": round(e.seats_sold / e.total_seats * 100, 1) if e.total_seats else 0,
         })
 
@@ -157,29 +167,56 @@ def organizer_stats(db: Session = Depends(get_db), current_user: User = Depends(
 
 # ── DEMANDE D'ANNULATION ────────────────────────────────────────
 @router.post("/organizer/events/{event_id}/cancel-request")
-def request_cancellation(event_id: int, data: CancelRequestCreate, db: Session = Depends(get_db),
+@limiter.limit("10/hour", key_func=user_key)
+def request_cancellation(request: Request, event_id: int, data: CancelRequestCreate,
+                         background_tasks: BackgroundTasks, db: Session = Depends(get_db),
                          current_user: User = Depends(get_current_user)):
     if current_user.role not in ("organizer", "organisation"):
         raise HTTPException(403, "Accès réservé aux organisateurs")
 
-    if len(data.reason) < 100:
+    reason = (data.reason or "").strip()
+    if len(reason) < 100:
         raise HTTPException(400, "La raison doit faire au moins 100 caractères.")
+    if len(reason) > 3000:
+        raise HTTPException(400, "La raison ne doit pas dépasser 3 000 caractères.")
 
-    event = db.query(Event).filter(Event.id == event_id, Event.organizer_id == current_user.id).first()
+    event = db.query(Event).filter(Event.id == event_id, Event.organizer_id == current_user.id) \
+        .with_for_update().first()
     if not event:
         raise HTTPException(404, "Événement introuvable")
+    # Après l'événement, rembourser n'est plus une annulation mais un litige : support.
+    if event.event_date and event.event_date <= datetime.utcnow():
+        raise HTTPException(400, "Événement commencé ou terminé : l'annulation n'est plus possible. "
+                                 "Contactez le support pour tout litige.")
+    deja = db.query(CancellationRequest.status).filter(
+        CancellationRequest.event_id == event.id,
+        CancellationRequest.status.in_(("en_attente", "traite")),
+    ).first()
+    if deja:
+        raise HTTPException(409, "Événement déjà annulé." if deja[0] == "traite"
+                            else "Une demande d'annulation est déjà en cours d'examen pour cet événement.")
 
     cancel_req = CancellationRequest(
         event_id=event.id,
         organizer_id=current_user.id,
-        reason=data.reason,
+        reason=reason,
     )
     db.add(cancel_req)
     db.commit()
 
-    print(f"🚨 ALERTE ANNULATION : L'événement {event.title} demande à être annulé !")
+    payes = db.query(Ticket.id).filter(Ticket.event_id == event.id, Ticket.payment_status == "paye",
+                                       Ticket.payment_method != "gratuit").count()
+    log_security_event(db, "event_cancel_requested", request, current_user.id,
+                       f"Demande {cancel_req.id} : événement {event.id}, {payes} billet(s) payé(s)")
+    # Avant : un print() dans les logs Render, personne n'était prévenu.
+    admins = [e for (e,) in db.query(User.email).filter(User.role == "admin", User.is_active == True,
+                                                         User.email.isnot(None)).all() if e]
+    if admins:
+        background_tasks.add_task(envoyer_alerte_annulation_admin, admins,
+                                  current_user.org_name or current_user.full_name, event.title, event.id,
+                                  event.event_date, payes)
 
-    return {"message": "Demande d'annulation soumise."}
+    return {"message": "Demande d'annulation soumise.", "status": "en_attente"}
 
 
 # ── GESTION DES AGENTS (côté organisateur) ──────────────────────

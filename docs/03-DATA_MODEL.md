@@ -32,7 +32,8 @@ définies dans `core/migrations.py` et exécutées au démarrage du backend.
 | `events` | `event.py` | Événements publiés par les organisateurs |
 | `tickets` | `ticket.py` | Billets réservés ou payés |
 | `payments` | `payment.py` | Traces des paiements NGSER (audit) |
-| `payout_requests` | `payment.py` | Demandes de retrait organisateur |
+| `payout_requests` | `payment.py` | Demandes de retrait organisateur (solde et avance) |
+| `advance_agreements` | `advance.py` | Avance sur recettes ouverte à un organisateur (lot L) |
 | `job_leases` | `payment.py` | Bail des tâches planifiées (réconciliation) |
 | `refund_requests` | `refund.py` | Demandes de remboursement fan |
 | `promo_codes` | `promo.py` | Codes promotionnels créés par les organisateurs |
@@ -282,6 +283,9 @@ Colonnes essentielles :
   du navigateur ; toujours un nombre fini.
 - `phone_number` : numéro Orange Money figé à la demande (29/11/2026) ; le
   virement part vers lui. Nul sur les demandes plus anciennes (profil).
+- `kind` (lot L) : `solde` (retrait 48 h après l'événement, défaut) ou
+  `avance` (avance sur recettes avant l'événement, `core/advances.py`).
+  Une avance consomme la cagnotte comme un retrait : le solde en est réduit.
 - `status` : `en_attente` (créé par l'orga, à valider par admin),
   `en_cours` (validation admin faite, session NGSER B2C initiée),
   `paye` (webhook NGSER confirmé), retour à `en_attente` en cas
@@ -370,6 +374,17 @@ qui porte la commission organisateur à 0 % (`event_id` unique),
 payant) ; déplacement vers un autre événement seulement si l'ancien n'a
 rien vendu ou a été annulé. Le taux est figé dans chaque paiement :
 retirer l'offre ne change pas les ventes faites.
+
+### `advance_agreements` (avance sur recettes, lot L)
+
+Une ligne par organisateur (`organizer_id` unique) : `rate_pct`, `cap_fcfa`,
+`note` (référence de l'engagement signé, obligatoire), `granted_by`,
+`granted_at`. Posée, réglée et retirée par l'admin seulement
+(`GET | PUT | DELETE /admin/organizers/{id}/advance`, journaux
+`advance_agreement_set` / `advance_agreement_removed`). Bornes :
+`AVANCE_TAUX_MAX` (50 %) et `AVANCE_PLAFOND_MAX` (1 000 000 FCFA) ;
+valeurs proposées `AVANCE_TAUX_DEFAUT` (30 %) et `AVANCE_PLAFOND_DEFAUT`
+(250 000 FCFA). Table neuve : `create_all` au démarrage.
 
 ### `ticket_scans` (entrées billetterie, lot G)
 

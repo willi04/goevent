@@ -123,6 +123,9 @@ POST    /admin/invitations/quotes/{quote_id}/validate                admin
 GET     /admin/invitations/quotes/{quote_id}/whatsapp                equipe:commercial
 GET     /admin/invitations/sends                                     equipe:envoi
 GET     /admin/invitations/sends/{event_id}                          equipe:envoi
+DELETE  /admin/organizers/{user_id}/advance                          admin
+GET     /admin/organizers/{user_id}/advance                          admin
+PUT     /admin/organizers/{user_id}/advance                          admin
 GET     /admin/partners                                              equipe:commercial
 PUT     /admin/partners/{partner_id}                                 equipe:commercial
 GET     /admin/payouts                                               admin
@@ -216,6 +219,7 @@ GET     /invitations/signup/{slug}/cover.jpg                         public
 GET     /invitations/signup/{slug}/og.jpg                            public
 GET     /invitations/track/{token}                                   public
 GET     /my-events                                                   organisateur
+POST    /organizer/advance-request                                   organisateur
 GET     /organizer/agents                                            organisateur
 DELETE  /organizer/agents/{agent_id}                                 organisateur
 GET     /organizer/audience                                          organisateur

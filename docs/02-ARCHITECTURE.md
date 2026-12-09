@@ -582,6 +582,12 @@ Les textes, images et liens des pages publiques sont modifiables depuis
   Pas de validation des événements avant mise en ligne (décision CTO
   09/12) : la protection reste le versement 48 h après l'événement et la
   validation de chaque retrait.
+- **Avance sur recettes** (lot L, `core/advances.py`, docs/04) :
+  `POST /organizer/advance-request` ; ouverte organisateur par organisateur
+  par l'admin (`/admin/organizers/{id}/advance`, bouton « Avance… » dans
+  Utilisateurs) ; validée dans la file des retraits (badge « Avance ») ;
+  bloc « Avance sur recettes » dans la gestion de l'événement (montant et
+  motif de refus donnés par `/organizer/stats`, champ `advance`).
 - **Organisateur désactivé** (`core/event_query.organisateur_actif`) : ses
   événements ne sont plus listés (`/events`, `/categories`, `/related`,
   `/events/by-slug`), ni vendus (`lock_event_for_booking`) ;

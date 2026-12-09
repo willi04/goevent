@@ -16,7 +16,7 @@ from core.database import get_db
 from core.security import log_security_event
 from core.auth_sessions import revoke_all
 from core.ngser import create_withdrawal_session
-from core.limiter import limiter
+from core.limiter import limiter, user_key
 from models.event import Event
 from models.ticket import Ticket
 from models.user import User, SecurityLog
@@ -104,12 +104,103 @@ def admin_list_users(db: Session = Depends(get_db),
                      current_user: User = Depends(get_current_admin)):
     # Admin uniquement (lot 4.5) : liste complète des comptes (téléphones, e-mails).
     users = db.query(User).order_by(User.created_at.desc()).all()
+    from models.advance import AdvanceAgreement
+    avances = {a.organizer_id: a for a in db.query(AdvanceAgreement).all()}   # lot L, une requête
     return [{
         "id": u.id, "name": u.full_name, "phone": u.phone_number,
         "email": u.email, "role": u.role, "is_active": u.is_active,
         "org_name": u.org_name, "org_type": u.org_type,
         "created_at": u.created_at,
+        "advance": ({"rate_pct": avances[u.id].rate_pct, "cap_fcfa": avances[u.id].cap_fcfa}
+                    if u.id in avances else None),
     } for u in users]
+
+
+# ── AVANCE SUR RECETTES (lot L) ─────────────────────────────────
+class AdvanceAgreementIn(BaseModel):
+    rate_pct: int = Field(..., ge=1, le=100)
+    cap_fcfa: int = Field(..., ge=1000, le=100_000_000)
+    note: str = Field(..., min_length=5, max_length=300)
+
+
+def _organisateur(db: Session, user_id: int, lock: bool = False) -> User:
+    q = db.query(User).filter(User.id == user_id)
+    u = (q.with_for_update() if lock else q).first()
+    if not u or normalize_role(u.role) != "organizer":
+        raise HTTPException(404, "Organisateur introuvable")
+    return u
+
+
+@router.get("/admin/organizers/{user_id}/advance")
+def get_advance_agreement(user_id: int, db: Session = Depends(get_db),
+                          admin: User = Depends(get_current_admin)):
+    from core.config import settings
+    from models.advance import AdvanceAgreement
+    from core.advances import evenements_reussis
+    u = _organisateur(db, user_id)
+    a = db.query(AdvanceAgreement).filter(AdvanceAgreement.organizer_id == u.id).first()
+    return {
+        "organizer_id": u.id,
+        "agreement": {"rate_pct": a.rate_pct, "cap_fcfa": a.cap_fcfa, "note": a.note,
+                      "granted_at": a.granted_at} if a else None,
+        "past_events_ok": len(evenements_reussis(db, u.id, datetime.utcnow())),
+        "defaults": {"rate_pct": settings.AVANCE_TAUX_DEFAUT, "cap_fcfa": settings.AVANCE_PLAFOND_DEFAUT,
+                     "rate_max": settings.AVANCE_TAUX_MAX, "cap_max": settings.AVANCE_PLAFOND_MAX,
+                     "min_tickets": settings.AVANCE_MIN_BILLETS, "days_before": settings.AVANCE_JOURS_AVANT},
+    }
+
+
+@router.put("/admin/organizers/{user_id}/advance")
+@limiter.limit("30/minute", key_func=user_key)
+def set_advance_agreement(request: Request, user_id: int, data: AdvanceAgreementIn,
+                          db: Session = Depends(get_db), admin: User = Depends(get_current_admin)):
+    """Ouvre (ou règle) l'avance d'un organisateur vérifié, engagement signé (note obligatoire :
+    référence de l'engagement). Taux et plafond bornés par AVANCE_TAUX_MAX / AVANCE_PLAFOND_MAX.
+    Une avance déjà demandée garde son montant ; elle est recontrôlée à la validation."""
+    from core.config import settings
+    from models.advance import AdvanceAgreement
+    if data.rate_pct > settings.AVANCE_TAUX_MAX:
+        raise HTTPException(400, "Taux maximal : %d %%." % settings.AVANCE_TAUX_MAX)
+    if data.cap_fcfa > settings.AVANCE_PLAFOND_MAX:
+        raise HTTPException(400, "Plafond maximal : %s FCFA." % f"{settings.AVANCE_PLAFOND_MAX:,}".replace(",", " "))
+    u = _organisateur(db, user_id, lock=True)
+    if not u.is_active:
+        raise HTTPException(409, "Compte désactivé : avance impossible.")
+    note = data.note.strip()
+    if len(note) < 5:
+        raise HTTPException(400, "Indiquez la référence de l'engagement signé.")
+    a = db.query(AdvanceAgreement).filter(AdvanceAgreement.organizer_id == u.id).with_for_update().first()
+    avant = "%d %% / %d FCFA" % (a.rate_pct, a.cap_fcfa) if a else "aucune"
+    if a:
+        a.rate_pct, a.cap_fcfa, a.note, a.granted_by, a.granted_at = (
+            data.rate_pct, data.cap_fcfa, note, admin.id, datetime.utcnow())
+    else:
+        db.add(AdvanceAgreement(organizer_id=u.id, rate_pct=data.rate_pct, cap_fcfa=data.cap_fcfa,
+                                note=note, granted_by=admin.id))
+    db.commit()
+    log_security_event(db, "advance_agreement_set", request, admin.id,
+                       "Organisateur %d : %s -> %d %% / %d FCFA · %s" % (
+                           u.id, avant, data.rate_pct, data.cap_fcfa, note[:150]))
+    return {"ok": True, "rate_pct": data.rate_pct, "cap_fcfa": data.cap_fcfa}
+
+
+@router.delete("/admin/organizers/{user_id}/advance")
+@limiter.limit("30/minute", key_func=user_key)
+def remove_advance_agreement(request: Request, user_id: int, db: Session = Depends(get_db),
+                             admin: User = Depends(get_current_admin)):
+    """Ferme l'avance : plus de nouvelle demande, et une avance en attente sera refusée à la
+    validation (recontrôle). Une avance déjà versée reste due sur le solde."""
+    from models.advance import AdvanceAgreement
+    u = _organisateur(db, user_id)
+    a = db.query(AdvanceAgreement).filter(AdvanceAgreement.organizer_id == u.id).with_for_update().first()
+    if not a:
+        raise HTTPException(404, "Aucune avance ouverte pour cet organisateur.")
+    avant = "%d %% / %d FCFA" % (a.rate_pct, a.cap_fcfa)
+    db.delete(a)
+    db.commit()
+    log_security_event(db, "advance_agreement_removed", request, admin.id,
+                       "Organisateur %d : %s -> aucune" % (u.id, avant))
+    return {"ok": True}
 
 
 @router.put("/admin/users/{user_id}")
@@ -180,6 +271,7 @@ async def get_all_payouts(db: Session = Depends(get_db),
             "event_id": p.event_id,
             "amount": p.amount,
             "status": p.status,
+            "kind": p.kind or "solde",       # solde | avance (lot L)
             "org_name": (orga.org_name or orga.full_name) if orga else "Inconnu",
             # Numéro qui recevra réellement le virement (figé à la demande)
             "phone_number": p.phone_number or ((orga.orange_money or orga.phone_number) if orga else "Non renseigné"),
@@ -212,12 +304,17 @@ async def validate_payout(request: Request, payout_id: int, db: Session = Depend
 
     # Recontrôle complet AU MOMENT du virement (la demande peut dater : remboursements, annulation,
     # autre demande entre-temps). Montant fini, couvert par le disponible actuel, règle des 48 h.
+    # Avance (lot L) : toutes ses règles sauf la fenêtre de dates (core/advances.controle_avance).
     from core.payouts import controle_retrait, montant_fini
+    from core.advances import AVANCE, controle_avance
     event = db.query(Event).filter(Event.id == payout.event_id).first()
     montant = montant_fini(payout.amount)
     if montant is None or montant <= 0:
         raise HTTPException(status_code=400, detail="Montant de la demande illisible : traitement manuel.")
-    dispo, refus = controle_retrait(db, event, exclude_id=payout.id)
+    if payout.kind == AVANCE:
+        dispo, refus = controle_avance(db, event, exclude_id=payout.id, validation=True)
+    else:
+        dispo, refus = controle_retrait(db, event, exclude_id=payout.id)
     if refus:
         raise HTTPException(status_code=409, detail=f"Retrait bloqué : {refus}")
     if montant > dispo + 1:
@@ -262,7 +359,7 @@ async def validate_payout(request: Request, payout_id: int, db: Session = Depend
             payout.status = "paye"
             db.commit()
             log_security_event(db, "payout_paid", request, current_user.id,
-                               f"Payout {payout.id} {payout.amount} FCFA -> {phone_number} ({withdrawal_id})")
+                               f"Payout {payout.id} [{payout.kind}] {payout.amount} FCFA -> {phone_number} ({withdrawal_id})")
             return {"status": "success", "message": f"Retrait de {payout.amount} FCFA effectué"}
         elif 400 <= status_code < 500:
             # Refus EXPLICITE de NGSER (requête rejetée) : aucun argent n'est parti,
@@ -379,7 +476,8 @@ def approve_cancellation(request_id: int, request: Request, background_tasks: Ba
     if payout_paye:
         raise HTTPException(
             409,
-            f"Impossible d'annuler : un retrait de {int(payout_paye.amount)} FCFA "
+            f"Impossible d'annuler : {'une avance' if payout_paye.kind == 'avance' else 'un retrait'} "
+            f"de {int(payout_paye.amount)} FCFA "
             f"a déjà été versé à l'organisateur. Récupérez d'abord les fonds, "
             f"puis traitez manuellement."
         )

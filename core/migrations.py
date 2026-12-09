@@ -300,6 +300,12 @@ MIGRATIONS = [
         "events.sales_paused (ventes suspendues)",
         "ALTER TABLE events ADD COLUMN IF NOT EXISTS sales_paused BOOLEAN NOT NULL DEFAULT false",
     ),
+    # Lot L : avance sur recettes (colonne lue par les routes de retrait → ALTER à la main sur
+    # Neon AVANT le push ; ici : filet idempotent)
+    (
+        "payout_requests.kind (solde / avance)",
+        "ALTER TABLE payout_requests ADD COLUMN IF NOT EXISTS kind VARCHAR(10) NOT NULL DEFAULT 'solde'",
+    ),
     # Lot H1 : refus d'une demande d'annulation (table peu lue : migration au démarrage)
     (
         "cancellation_requests.admin_note + decided_* (refus motivé)",

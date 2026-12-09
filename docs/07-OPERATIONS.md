@@ -444,6 +444,25 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
 - **Catégories** : liste fermée dans `core/event_categories.py` ; ajouter une
   catégorie = l'ajouter à `CATEGORIES` (et au formulaire organisateur).
 
+## Avance sur recettes (lot L)
+
+- **Avant le push** (console Neon, production) :
+  `SET lock_timeout = '5s'; ALTER TABLE payout_requests ADD COLUMN IF NOT EXISTS kind VARCHAR(10) NOT NULL DEFAULT 'solde';`
+  (la table `advance_agreements` est créée au démarrage).
+- **Ouvrir** : back-office → Utilisateurs → « Avance… » sur l'organisateur,
+  après vérification et signature de l'engagement (la référence est
+  obligatoire). Taux 0 = fermer. Progression : 40-50 % après 2 ou 3
+  événements sans incident.
+- **Valider** : file des retraits, badge « Avance » ; le serveur recontrôle
+  tout (ouverture, annulation, billets, montant).
+- **Annulation après une avance versée** : refusée tant que l'avance n'est pas
+  récupérée auprès de l'organisateur ; ensuite, traitement manuel (docs/04).
+- **Réglages** (variables Render) : `AVANCE_TAUX_DEFAUT`, `AVANCE_PLAFOND_DEFAUT`,
+  `AVANCE_TAUX_MAX`, `AVANCE_PLAFOND_MAX`, `AVANCE_MIN_BILLETS`,
+  `AVANCE_JOURS_AVANT`.
+- **Contrôle** : `SELECT organizer_id, rate_pct, cap_fcfa, note, granted_at FROM advance_agreements;`
+  et `SELECT id, event_id, amount, status FROM payout_requests WHERE kind = 'avance' ORDER BY id DESC;`
+
 ## Ventes suspendues (lot H2)
 
 - **Avant le push** (console Neon, production) :

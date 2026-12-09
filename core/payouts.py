@@ -181,6 +181,7 @@ def finances(db: Session, events, annules=frozenset()) -> dict:
             "payout_opens_at": ouvre.isoformat() + "Z" if ouvre else None,
             "payout_blocked_reason": motif,              # None = demande possible
             "tickets_paid": billets.get(e.id, {}).get("payants", 0),
+            "tickets_paid_online": n_pay,                # payés en ligne (base de l'avance, lot L)
             "tickets_free": billets.get(e.id, {}).get("gratuits", 0),
             "tickets_pending": billets.get(e.id, {}).get("en_paiement", 0),
         }

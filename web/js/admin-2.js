@@ -307,10 +307,11 @@
        </div>
      </td>
      <td><span class="text-xs font-mono">${_btEscapeHtml(u.phone) || "—"}</span></td>
-     <td>${roleBadge(u.role)}</td>
+     <td>${roleBadge(u.role)}${u.advance ? ` <span class="badge" style="background:#eff6ff;color:#1d4ed8" title="Avance sur recettes ouverte">Avance ${Number(u.advance.rate_pct)} %</span>` : ""}</td>
      <td><span class="text-xs text-gray-500">${_btEscapeHtml(u.email) || "—"}</span></td>
      <td><span class="text-xs text-gray-400">${u.created_at ? new Date(u.created_at).toLocaleDateString("fr-FR") : "—"}</span></td>
      <td>
+       ${["organizer", "organisation", "artiste"].includes(u.role) ? `<button data-on-click="gererAvance(${Number(u.id)})" class="action-btn text-xs" style="background:#eff6ff;color:#1d4ed8" title="Avance sur recettes">Avance…</button>` : ""}
        <button data-on-click="showUserSessions(${Number(u.id)}, ${_btEscapeHtml(JSON.stringify(u.name || u.phone || ""))})" class="action-btn text-xs" style="background:#f3f4f6;color:#374151" title="Sessions ouvertes">Appareils</button>
        <button data-on-click="toggleUser(${u.id}, ${u.is_active})" class="action-btn ${u.is_active ? "btn-danger" : "btn-success"} text-xs">
          ${u.is_active ? "Désactiver" : "Activer"}
@@ -336,6 +337,36 @@
    } catch (e) {
      btToast(e.message, "error");
    }
+ }
+
+ // ── AVANCE SUR RECETTES (lot L) ─────────────────────────────
+ // Ouvrir, régler (taux, plafond) ou fermer l'avance d'un organisateur vérifié, engagement signé.
+ async function gererAvance(id) {
+   let g;
+   try { g = await btApi.get(`/admin/organizers/${id}/advance`); }
+   catch (e) { btToast(e.message || "Erreur", "error"); return; }
+   const a = g.agreement, d = g.defaults;
+   const intro = (a ? `Avance ouverte : ${a.rate_pct} %, plafond ${a.cap_fcfa.toLocaleString("fr-FR")} FCFA.\nEngagement : ${a.note}\n\n`
+                    : "Aucune avance ouverte.\n\n") +
+     `Conditions fixes : événement passé avec ventes (${g.past_events_ok} pour ce compte), ${d.min_tickets} billets payés en ligne, à partir de J-${d.days_before}, une avance par événement.\n\n`;
+   const taux = prompt(intro + `Taux en % (1 à ${d.rate_max})` + (a ? ", 0 pour FERMER l'avance" : "") + " :", a ? a.rate_pct : d.rate_pct);
+   if (taux === null) return;
+   const t = parseInt(taux, 10);
+   if (a && t === 0) {
+     if (!confirm("Fermer l'avance de ce compte ? Une avance en attente sera refusée à la validation.")) return;
+     try { await btApi.delete(`/admin/organizers/${id}/advance`); btToast("Avance fermée.", "success"); loadUsers(); }
+     catch (e) { btToast(e.message || "Erreur", "error"); }
+     return;
+   }
+   const plafond = prompt(`Plafond par événement en FCFA (au plus ${d.cap_max.toLocaleString("fr-FR")}) :`, a ? a.cap_fcfa : d.cap_fcfa);
+   if (plafond === null) return;
+   const note = prompt("Référence de l'engagement signé et de la vérification (obligatoire) :", a ? a.note : "");
+   if (note === null) return;
+   try {
+     await btApi.put(`/admin/organizers/${id}/advance`, { rate_pct: t, cap_fcfa: parseInt(plafond, 10), note: note.trim() });
+     btToast("Avance enregistrée.", "success");
+     loadUsers();
+   } catch (e) { btToast(e.message || "Erreur", "error"); }
  }
 
  // ── FINANCE ─────────────────────────────────────────────────
@@ -374,12 +405,13 @@
          <div>
            <p class="font-black text-gray-900">${_btEscapeHtml(p.org_name) || "Organisateur"}</p>
            <div class="flex items-center gap-2 mt-1">
+             ${p.kind === "avance" ? '<span class="badge" style="background:#eff6ff;color:#1d4ed8" title="Avant l\'événement : recontrôlée au virement">Avance</span>' : ""}
              <span class="text-sm font-bold text-green-700">${(p.amount || 0).toLocaleString()} FCFA</span>
              <span class="text-[10px] text-gray-400 uppercase font-bold">Événement #${p.event_id}</span>
            </div>
            <p class="text-xs text-gray-400 mt-1">Orange Money : ${_btEscapeHtml(p.phone_number) || "Non renseigné"}</p>
          </div>
-         <button data-on-click="validerRetrait(${Number(p.id)}, ${Number(p.amount) || 0}, ${_btEscapeHtml(JSON.stringify(p.phone_number || ""))})"
+         <button data-on-click="validerRetrait(${Number(p.id)}, ${Number(p.amount) || 0}, ${_btEscapeHtml(JSON.stringify(p.phone_number || ""))}, ${p.kind === "avance"})"
                  class="action-btn btn-primary text-xs flex-shrink-0">
            Valider le paiement
          </button>
@@ -400,7 +432,7 @@
          <td><span class="text-xs text-gray-400">${new Date(p.created_at).toLocaleDateString("fr-FR")}</span></td>
          <td><span class="font-bold text-gray-900 text-sm">${_btEscapeHtml(p.org_name) || "Organisateur"}</span></td>
          <td><span class="text-xs font-bold text-gray-500">Événement #${p.event_id}</span></td>
-         <td><span class="text-sm font-bold text-gray-500">${(p.amount || 0).toLocaleString()} FCFA</span></td>
+         <td><span class="text-sm font-bold text-gray-500">${(p.amount || 0).toLocaleString()} FCFA</span>${p.kind === "avance" ? ' <span class="text-[10px] font-bold text-blue-700">AVANCE</span>' : ""}</td>
          <td><span class="text-xs font-mono text-gray-500">${_btEscapeHtml(p.phone_number) || "—"}</span></td>
          <td>${p.status === "en_cours"
            ? '<span class="badge flex items-center gap-1 w-max" style="background:#fef3c7;color:#92400e" title="Vérification NGSER automatique (cron). Ne pas relancer."><span class="material-symbols-outlined text-[12px]">hourglass_top</span> En cours</span>'
@@ -415,10 +447,11 @@
    }
  }
 
- async function validerRetrait(id, amount, phone) {
+ async function validerRetrait(id, amount, phone, avance) {
    if (
      !confirm(
-       `Confirmer l'envoi RÉEL de ${amount.toLocaleString()} FCFA au ${phone || "numéro de l'organisateur"} via Orange Money ?`
+       `Confirmer l'envoi RÉEL de ${amount.toLocaleString()} FCFA au ${phone || "numéro de l'organisateur"} via Orange Money ?` +
+       (avance ? "\n\nAVANCE SUR RECETTES : versée AVANT l'événement. En cas d'annulation, GoEvent rembourse les acheteurs et récupère l'avance auprès de l'organisateur." : "")
      )
    )
      return;
@@ -2142,6 +2175,7 @@ window.BT_ACTIONS_LAZY = Object.assign(window.BT_ACTIONS_LAZY || {}, {
   submitContract: () => submitContract, submitFbPackAction: () => submitFbPackAction,
   submitRefundPaid: () => submitRefundPaid, submitSlide: () => submitSlide, submitStaff: () => submitStaff,
   toggleSlide: () => toggleSlide, toggleStaff: () => toggleStaff, toggleUser: () => toggleUser,
+  gererAvance: () => gererAvance,
   transferStaff: () => transferStaff, updateFeedbackStatus: () => updateFeedbackStatus,
   updatePartner: () => updatePartner, validerRetrait: () => validerRetrait,
 });

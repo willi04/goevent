@@ -64,6 +64,16 @@ class Settings(BaseSettings):
     # Nombre maximal d'organisateurs fondateurs (0 % de commission sur un événement).
     FONDATEURS_MAX: int = 5
 
+    # ── AVANCE SUR RECETTES (lot L) ─────────────────────────────
+    # Valeurs proposées à l'admin quand il ouvre l'avance à un organisateur (taux et plafond
+    # réglables ensuite par organisateur, dans les bornes MAX). Modifiables sur Render.
+    AVANCE_TAUX_DEFAUT: int = 30            # % de la part organisateur déjà encaissée en ligne
+    AVANCE_PLAFOND_DEFAUT: int = 250_000    # FCFA par événement
+    AVANCE_TAUX_MAX: int = 50
+    AVANCE_PLAFOND_MAX: int = 1_000_000
+    AVANCE_MIN_BILLETS: int = 50            # billets payés en ligne sur l'événement
+    AVANCE_JOURS_AVANT: int = 3             # demande possible à partir de J-3
+
     # ── ÉVÉNEMENTS D'EXEMPLE (lot C) ────────────────────────────
     # Les exemples disparaissent des listes dès qu'il y a au moins ce nombre de vrais
     # événements publics à venir. Modifiable sur Render sans déploiement de code.

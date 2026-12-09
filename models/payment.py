@@ -29,6 +29,9 @@ class PayoutRequest(Base):
     processed_at = Column(DateTime, nullable=True, index=True)
     # Numéro Orange Money figé à la DEMANDE (avant : relu au moment du virement, modifiable entre-temps)
     phone_number = Column(String(20), nullable=True)
+    # « solde » : retrait 48 h après l'événement ; « avance » : avance sur recettes avant l'événement
+    # (lot L, core/advances.py), déduite du solde. ALTER à la main sur Neon AVANT le push (docs/07).
+    kind         = Column(String(10), nullable=False, default="solde", server_default="solde")
 
 
 class JobLease(Base):

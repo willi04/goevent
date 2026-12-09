@@ -369,6 +369,27 @@ retiré du site reste payable). Le numéro de réception (`+236XXXXXXXX`) est
 tracé (`payout_phone_changed`) et signalé par e-mail au titulaire. À ce
 stade, aucun appel NGSER.
 
+### Avance sur recettes (lot L, décision CTO 08/12/2026)
+
+`POST /organizer/advance-request` (`{event_id, phone_number}`, 10/h) crée un
+`PayoutRequest` `kind = "avance"`, montant calculé par le serveur
+(`core/advances.py`) : `taux × part organisateur encaissée en ligne`,
+plafonné, jamais plus que le disponible. Conditions, toutes recontrôlées à
+la validation (sauf la fenêtre de dates) :
+
+- avance ouverte par l'admin pour l'organisateur (`advance_agreements` :
+  organisateur vérifié, engagement signé) ;
+- jamais sur un premier événement : un autre événement passé, non annulé,
+  avec des billets payés ;
+- au moins `AVANCE_MIN_BILLETS` (50) billets payés en ligne sur l'événement ;
+- à partir de J-`AVANCE_JOURS_AVANT` (3) et avant le début ;
+- une avance par événement ; aucune demande d'annulation en cours ou traitée ;
+- événement en ligne, pas un exemple.
+
+L'avance est déduite du solde retiré 48 h après l'événement. Avance versée
+puis annulation : `approve_cancellation` refuse (409) tant que GoEvent n'a
+pas récupéré l'avance (engagement signé), comme pour un retrait versé.
+
 ### Phase 2 : validation par un administrateur
 
 Un administrateur consulte la liste via `GET /admin/payouts` et

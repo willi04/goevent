@@ -19,6 +19,7 @@ from models.ticket import Ticket
 from models.user import User
 from models.payment import Payment, PayoutRequest
 from core.payouts import cagnottes_retirables, controle_retrait, finances
+from core.advances import AVANCE, controle_avance, etat_avances
 from core.founders import evenements_fondateurs
 from core.email import envoyer_alerte_annulation_admin, envoyer_alerte_numero_retrait
 from models.partner import CancellationRequest
@@ -37,6 +38,13 @@ async def create_payout_request(request: Request, data: dict, background_tasks: 
     """Demande de retrait de TOUTE la cagnotte disponible d'un événement.
     Le montant est calculé ici (core/payouts.py), jamais lu du navigateur : avant, un « amount »
     fourni (NaN compris) était seulement borné, et un NaN enregistré débloquait tout montant ensuite."""
+    return _demande_versement(request, data, background_tasks, db, user, "solde")
+
+
+def _demande_versement(request: Request, data: dict, background_tasks: BackgroundTasks, db: Session,
+                       user: User, kind: str):
+    """Retrait du solde (48 h après l'événement) ou avance sur recettes (lot L, avant l'événement) :
+    même circuit, montant toujours calculé par le serveur, numéro figé à la demande."""
     try:
         event_id = int(data.get("event_id"))
     except (TypeError, ValueError):
@@ -46,13 +54,14 @@ async def create_payout_request(request: Request, data: dict, background_tasks: 
     if not phone_number or not re.match(r"^\+236\d{8}$", phone_number):
         raise HTTPException(400, "Numéro Orange Money invalide (format +236XXXXXXXX)")
 
+    # Verrou sur l'événement : deux demandes simultanées ne passent pas toutes les deux
     event = db.query(Event).filter(
         Event.id == event_id, Event.organizer_id == user.id
     ).with_for_update().first()
     if not event:
         raise HTTPException(404, "Événement introuvable")
 
-    montant, refus = controle_retrait(db, event)
+    montant, refus = controle_avance(db, event) if kind == AVANCE else controle_retrait(db, event)
     if refus:
         raise HTTPException(400, refus)
 
@@ -60,7 +69,7 @@ async def create_payout_request(request: Request, data: dict, background_tasks: 
     if phone_number != ancien:
         user.orange_money = phone_number
     new_request = PayoutRequest(event_id=event.id, organizer_id=user.id, amount=montant,
-                                phone_number=phone_number, status="en_attente")
+                                phone_number=phone_number, status="en_attente", kind=kind)
     db.add(new_request)
     db.commit()
 
@@ -72,10 +81,22 @@ async def create_payout_request(request: Request, data: dict, background_tasks: 
         if user.email:
             background_tasks.add_task(envoyer_alerte_numero_retrait, user.email, user.org_name or user.full_name,
                                       ancien, phone_number, int(montant))
-    log_security_event(db, "payout_requested", request, user.id,
-                       f"Retrait {new_request.id} : {int(montant)} FCFA, événement {event.id} -> {phone_number}")
-    return {"status": "success", "amount": int(montant),
-            "message": "Demande de %s FCFA envoyée ! L'admin la validera sous 48h." % f"{int(montant):,}".replace(",", " ")}
+    log_security_event(db, "advance_requested" if kind == AVANCE else "payout_requested", request, user.id,
+                       f"{'Avance' if kind == AVANCE else 'Retrait'} {new_request.id} : {int(montant)} FCFA, "
+                       f"événement {event.id} -> {phone_number}")
+    return {"status": "success", "amount": int(montant), "kind": kind,
+            "message": "%s de %s FCFA envoyée ! L'admin la validera sous 48h." % (
+                "Demande d'avance" if kind == AVANCE else "Demande", f"{int(montant):,}".replace(",", " "))}
+
+
+# ── AVANCE SUR RECETTES (lot L) ─────────────────────────────────
+@router.post("/organizer/advance-request")
+@limiter.limit("10/hour", key_func=user_key)
+async def create_advance_request(request: Request, data: dict, background_tasks: BackgroundTasks,
+                                 db: Session = Depends(get_db), user: User = Depends(get_current_organizer)):
+    """Avance avant l'événement (core/advances.py) : montant calculé par le serveur, une par événement,
+    déduite du solde ; validée par l'admin comme un retrait (recontrôle complet au virement)."""
+    return _demande_versement(request, data, background_tasks, db, user, AVANCE)
 
 
 # ── HISTORIQUE DES RETRAITS ─────────────────────────────────────
@@ -101,6 +122,7 @@ def get_my_payouts(db: Session = Depends(get_db), current_user: User = Depends(g
         "event_title": events_map[p.event_id].title if p.event_id in events_map else "Événement inconnu",
         "amount": p.amount,
         "status": p.status,
+        "kind": p.kind or "solde",
         "created_at": p.created_at.isoformat(),
     } for p in payouts]
 
@@ -132,6 +154,7 @@ def organizer_stats(db: Session = Depends(get_db), current_user: User = Depends(
                 if st == "rejete":
                     motifs_refus[eid] = note
     montants = finances(db, events, {eid for eid, st in annulations.items() if st == "traite"})
+    avances = etat_avances(db, current_user.id, events, montants, annulations)   # lot L
 
     # Tri par event_date DESC (plus proche/futur d'abord, passés à la fin).
     # Cohérent avec le tri appliqué côté front dans organisation_dashboard.html
@@ -157,6 +180,7 @@ def organizer_stats(db: Session = Depends(get_db), current_user: User = Depends(
             "cancellation_status": annulations.get(e.id),   # None | en_attente | traite | rejete
             "cancellation_note": motifs_refus.get(e.id) if annulations.get(e.id) == "rejete" else None,
             "founder_offer": e.id in fondateurs,             # commission organisateur 0 % (lot D)
+            "advance": avances[e.id],                        # avance sur recettes (lot L)
             "fill_rate": round(e.seats_sold / e.total_seats * 100, 1) if e.total_seats else 0,
         })
 

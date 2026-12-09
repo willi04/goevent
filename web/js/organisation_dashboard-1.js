@@ -834,7 +834,7 @@
              return `
                  <tr class="border-b border-gray-50 hover:bg-gray-50/50 transition-colors">
                      <td class="p-4 text-sm text-gray-500 font-medium">${date}</td>
-                     <td class="p-4 text-sm text-gray-900 font-bold">${_btEscapeHtml(p.event_title)}</td>
+                     <td class="p-4 text-sm text-gray-900 font-bold">${_btEscapeHtml(p.event_title)}${p.kind === "avance" ? ' <span class="text-[10px] font-bold uppercase text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full">Avance</span>' : ""}</td>
                      <td class="p-4 text-sm text-green-600 font-black">${p.amount.toLocaleString("fr-FR")} FCFA</td>
                      <td class="p-4">${badge}</td>
                  </tr>
@@ -891,6 +891,26 @@
            ${f.in_progress_fcfa ? ligne("Retrait en cours", "- " + fcfa(f.in_progress_fcfa), "text-amber-700") : ""}
            ${f.tickets_pending ? `<p class="text-[11px] text-gray-400">${f.tickets_pending} paiement(s) en cours, pas encore comptés.</p>` : ""}
          </div>`;
+     // Avance sur recettes (lot L) : affichée seulement si GoEvent l'a ouverte pour ce compte ;
+     // montant et motif de refus donnés par le serveur (core/advances.py).
+     const av = eventData?.advance || {};
+     let blocAvance = "";
+     if (av.offered && (av.status || !eventTermine)) {
+       const etatAvance = { en_attente: "en attente de validation", en_cours: "virement en cours", paye: "versée", annule: "annulée" };
+       const tete = `<p class="text-sm font-bold text-blue-900">Avance sur recettes</p>
+           <p class="text-xs text-blue-800/80 mt-1">${Number(av.rate_pct) || 0} % de votre part déjà encaissée en ligne, au plus ${fcfa(av.cap_fcfa)}, à partir de ${Number(av.min_tickets) || 0} billets payés en ligne et ${av.opens_at ? "du " + new Date(av.opens_at).toLocaleDateString("fr-FR") : "3 jours avant"}. Déduite de votre paiement après l'événement.</p>`;
+       let corps;
+       if (av.status && av.status !== "annule") {
+         corps = `<p class="text-sm font-bold text-blue-900 mt-3">Avance de ${fcfa(av.requested_fcfa)} : ${etatAvance[av.status] || _btEscapeHtml(av.status)}</p>`;
+       } else if (!av.blocked_reason) {
+         corps = `<button data-on-click="ouvrirModalAvance(${Number(eventId) || 0})" class="w-full mt-3 py-3 rounded-xl font-bold bg-blue-600 text-white hover:bg-blue-700 active:scale-95 transition-all flex items-center justify-center gap-2">
+             <span class="material-symbols-outlined text-[20px]">payments</span> Demander une avance de ${fcfa(av.amount_fcfa)}
+           </button>`;
+       } else {
+         corps = `<p class="text-xs font-medium text-amber-800 mt-3">${_btEscapeHtml(av.blocked_reason)}</p>`;
+       }
+       blocAvance = `<div class="bg-blue-50 rounded-2xl p-4 border border-blue-100 mb-4 text-left">${tete}${corps}</div>`;
+     }
      const peutModifier = !eventTermine && eventData?.is_active !== false && statutAnnulation !== "traite";
      const enPause = !!eventData?.sales_paused;
      const blocVentes = peutModifier ? `
@@ -944,6 +964,7 @@
            ${f.payout_opens_at && new Date(f.payout_opens_at) > now ? '<p class="text-xs text-amber-600 mt-2 font-medium relative z-10">⏳ Retrait possible à partir du ' + new Date(f.payout_opens_at).toLocaleDateString('fr-FR') + '</p>' : ''}
          </div>
          ${blocMontants}
+         ${blocAvance}
  
          ${eventData?.founder_offer ? `
          <div class="w-full py-3 px-4 rounded-xl bg-green-50 text-green-800 text-sm border border-green-100 mb-4 flex items-center gap-2">
@@ -2608,6 +2629,54 @@ async function basculerVentes(eventId, pause) {
   }
 }
 
+// Avance sur recettes (lot L) : POST /organizer/advance-request, montant fixé par le serveur
+function ouvrirModalAvance(eventId) {
+  const ev = window.lastOrganizerStats?.events?.find((e) => e.id === eventId);
+  const av = (ev && ev.advance) || {};
+  if (!av.offered || av.blocked_reason) return;
+  const fcfa = (n) => Math.round(n || 0).toLocaleString("fr-FR") + " FCFA";
+  const modal = document.createElement("div");
+  modal.className = "fixed inset-0 bg-black/50 backdrop-blur-sm z-[60] flex items-center justify-center p-4";
+  modal.innerHTML = `
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 max-h-[90vh] overflow-y-auto relative shadow-2xl text-left">
+      <button data-on-click="closeClosest(this, '.fixed')" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600">
+        <span class="material-symbols-outlined">close</span>
+      </button>
+      <h3 class="text-xl font-black font-headline text-gray-900 mb-1">Avance sur recettes</h3>
+      <p class="text-sm text-gray-500 font-medium mb-5 truncate">${_btEscapeHtml(ev.title || "")}</p>
+      <div class="bg-blue-50 rounded-2xl p-4 border border-blue-100 mb-5">
+        <div class="flex justify-between text-lg text-blue-900 font-black"><span>Avance</span><span>${fcfa(av.amount_fcfa)}</span></div>
+        <p class="text-xs text-blue-800/80 mt-2">${Number(av.rate_pct) || 0} % de votre part encaissée en ligne (${fcfa(ev.finances && ev.finances.net_fcfa)}), au plus ${fcfa(av.cap_fcfa)}. Une seule avance par événement.</p>
+      </div>
+      <p class="text-xs text-gray-600 mb-5">Ce montant sera déduit de votre paiement après l'événement. Si l'événement est annulé, GoEvent rembourse les acheteurs et vous remboursez l'avance, selon l'engagement que vous avez signé.</p>
+      <label class="block text-sm font-bold text-gray-700 mb-2">Numéro de réception (Orange Money) <span class="text-red-500">*</span></label>
+      <input type="text" id="advance-phone" value="${_btEscapeHtml(user.orange_money || "")}" placeholder="+236..." class="w-full bg-white border border-gray-300 rounded-xl px-4 py-3.5 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 outline-none font-semibold text-gray-900 text-lg mb-5">
+      <button id="btn-confirm-advance" data-on-click="confirmerAvance(${Number(eventId) || 0})" class="w-full py-4 rounded-xl font-bold bg-blue-600 text-white hover:bg-blue-700 active:scale-95 shadow-md flex items-center justify-center gap-2">
+        <span class="material-symbols-outlined text-[20px]">send</span> Confirmer la demande d'avance
+      </button>
+    </div>`;
+  document.body.appendChild(modal);
+}
+
+async function confirmerAvance(eventId) {
+  const phone = (document.getElementById("advance-phone").value || "").trim();
+  if (!/^\+236\d{8}$/.test(phone)) { btToast("Numéro Orange Money invalide (format +236XXXXXXXX)", "error"); return; }
+  const btn = document.getElementById("btn-confirm-advance");
+  btn.disabled = true;
+  try {
+    const r = await btApi.post("/organizer/advance-request", { event_id: eventId, phone_number: phone });
+    btToast(r.message || "Demande d'avance envoyée.", "success");
+    document.querySelectorAll(".fixed.inset-0").forEach((m) => m.remove());
+    user.orange_money = phone;
+    btAuth.save(btAuth.getToken(), btAuth.getRefreshToken(), user);
+    await loadPayoutHistory();
+    await loadOrganizerStats();
+  } catch (err) {
+    btToast(err.message || "Erreur", "error");
+    btn.disabled = false;
+  }
+}
+
 function ouvrirModalAnnulationCtx() {
   const g = window._orgGestion;
   if (g) ouvrirModalAnnulation(g.eventId, g.eventTitle);
@@ -2622,6 +2691,7 @@ window.BT_ACTIONS_LAZY = Object.assign(window.BT_ACTIONS_LAZY || {}, {
   addTierRow: () => addTierRow, clearSegmentFilter: () => clearSegmentFilter,
   ouvrirEditionEvenementCtx: () => ouvrirEditionEvenementCtx, previewEditCover: () => previewEditCover,
   soumettreEdition: () => soumettreEdition, basculerVentes: () => basculerVentes,
+  ouvrirModalAvance: () => ouvrirModalAvance, confirmerAvance: () => confirmerAvance,
   closeShareModal: () => closeShareModal, confirmerPaiement: () => confirmerPaiement,
   copyPromoLinkById: () => copyPromoLinkById, copyShareLink: () => copyShareLink,
   debounceReloadAudience: () => debounceReloadAudience, deleteAgent: () => deleteAgent,

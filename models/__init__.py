@@ -20,6 +20,7 @@ from models.invitation_catalog import InvFormula, InvPack, InvOption, InvDiscoun
 from models.invitation_quote import InvitationQuote, InvitationQuoteCounter
 from models.founder import FounderOffer
 from models.ticket_scan import TicketScan
+from models.advance import AdvanceAgreement
 
 
 __all__ = [

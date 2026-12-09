@@ -3,7 +3,7 @@
 //  Cache offline, sync background, notifications push
 // ============================================================
 
-const APP_VERSION = "v1.2.23"; // À incrémenter à chaque changement de ce fichier ou de l'App Shell
+const APP_VERSION = "v1.2.24"; // À incrémenter à chaque changement de ce fichier ou de l'App Shell
 const CACHE_STATIC = "goevent-static-" + APP_VERSION;
 const CACHE_API = "goevent-api-" + APP_VERSION;
 // API de prod + API locale (dev). Seules les lectures publiques de la liste
@@ -38,7 +38,7 @@ const APP_SHELL = [
   "/icons/icon-512.svg",
   // Styles compilés et polices hébergées (plus de CDN Tailwind ni de Google Fonts) : même ?v= que les pages
   "/css/fonts.css?v=2026112912",
-  "/css/tw-site.css?v=2026120904",
+  "/css/tw-site.css?v=2026120905",
   "/css/tw-site-r.css?v=2026120901",
   "/css/tw-app.css?v=2026112912",
   "/fonts/material-symbols/material-symbols-outlined.woff2?v=2026112912",
@@ -56,7 +56,7 @@ const APP_SHELL = [
   "/js/a_propos-1.js?v=2026112908",
   "/js/user_dashboard-1.js?v=2026112909",
   "/js/artist_dashboard-1.js?v=2026112909",
-  "/js/organisation_dashboard-1.js?v=2026120905",
+  "/js/organisation_dashboard-1.js?v=2026120906",
   "/js/scanner-1.js?v=2026120901",
   "/js/ticket_view-1.js?v=2026112909",
   "/js/invitation-1.js?v=2026112909",

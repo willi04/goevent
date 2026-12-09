@@ -142,6 +142,11 @@ Colonnes essentielles :
   `EXEMPLES_MASQUES_A` (défaut 6, variable Render) vrais événements publics
   à venir (`core/event_query.exemples_masques`, cache 60 s). Jamais posé par
   l'API : script `scripts/2026-12-09_lot_c_exemples.sql`.
+- `sales_paused` (lot H2) : ventes suspendues par l'organisateur
+  (`PATCH /events/{id}/sales`). Événement toujours visible et listé,
+  billets vendus valables, paiements déjà en cours menés à terme ; aucune
+  nouvelle vente (`lock_event_for_booking` → 409). Ventes déjà closes après
+  le début : refus.
 - `cover_image_url` : URL https externe, ou image envoyée par l'organisateur
   stockée en data URL **JPEG ré-encodé** (lot E : `core/event_covers.normaliser`
   → Pillow, JPEG/PNG/WebP, 4 Mo et 30 Mpx max, plus grand côté 1600 px,

@@ -575,6 +575,13 @@ Les textes, images et liens des pages publiques sont modifiables depuis
   `seats_sold × price`). `has_sales` commande l'écran « Modifier
   l'événement » (date et lieu grisés dès la 1re vente ; `PUT /events`
   tranche). Liste des catégories d'événement lue sur `/categories/all`.
+- **Suspendre / reprendre les ventes** (lot H2) : `PATCH /events/{id}/sales`
+  `{"paused": bool}` (organisateur propriétaire, événement en ligne et non
+  commencé, 30/h, journaux `event_sales_paused` / `event_sales_resumed`) ;
+  bouton dans la gestion de l'événement ; fiche : « Ventes suspendues ».
+  Pas de validation des événements avant mise en ligne (décision CTO
+  09/12) : la protection reste le versement 48 h après l'événement et la
+  validation de chaque retrait.
 - **Organisateur désactivé** (`core/event_query.organisateur_actif`) : ses
   événements ne sont plus listés (`/events`, `/categories`, `/related`,
   `/events/by-slug`), ni vendus (`lock_event_for_booking`) ;

@@ -195,7 +195,7 @@
      // Billetterie fermée (retiré du site, annulé, organisateur désactivé) : comme complet,
      // avec son propre message. Avant : bouton d'achat affiché, refus seulement au paiement.
      // Événement d'exemple (lot C) : vitrine, jamais vendu (refus 409 côté serveur aussi)
-     if (currentEvent.is_sold_out || currentEvent.is_active === false || currentEvent.is_demo) {
+     if (currentEvent.is_sold_out || currentEvent.is_active === false || currentEvent.is_demo || currentEvent.sales_paused) {
        availableTiers = [];
      } else {
        availableTiers = rawTiers.filter((tier) => {
@@ -435,6 +435,8 @@ function renderTiers() {
                    <p class="font-headline font-extrabold text-red-700 text-lg">Guichet Fermé</p>
                    <p class="text-sm text-red-500 mt-1 font-medium">${currentEvent && currentEvent.is_demo
                      ? "Événement d'exemple : il montre à quoi ressemblera une page GoEvent. Aucun billet n'est en vente."
+                     : currentEvent && currentEvent.sales_paused && currentEvent.is_active !== false
+                     ? "Ventes suspendues momentanément par l'organisateur. Revenez plus tard : les billets déjà achetés restent valables."
                      : currentEvent && currentEvent.is_active === false
                      ? "La billetterie de cet événement est fermée. Les billets déjà achetés restent consultables dans « Mes billets »."
                      : "Toutes les catégories sont épuisées pour cet événement."}</p>
@@ -549,6 +551,7 @@ function renderTiers() {
      btn.className =
        "w-full py-4 md:py-5 rounded-2xl bg-gray-100 text-gray-400 font-bold text-sm transition-all cursor-not-allowed";
      btn.innerHTML = currentEvent && currentEvent.is_demo ? "Événement d'exemple"
+       : currentEvent && currentEvent.sales_paused && currentEvent.is_active !== false ? "Ventes suspendues"
        : currentEvent && currentEvent.is_active === false ? "Billetterie fermée" : "Événement Complet";
      return;
    }
@@ -707,7 +710,7 @@ function renderTiers() {
      bar.classList.remove("hidden");
      if (isPast) { lab.textContent = "Événement terminé"; pr.textContent = edBangui(e.event_date, { day: "numeric", month: "long" }); bb.disabled = true; bb.textContent = "Terminé"; }
      else if (!availableTiers.length) {
-       var etat = e.is_demo ? "Exemple" : e.is_active === false ? "Fermée" : "Complet";
+       var etat = e.is_demo ? "Exemple" : e.is_active === false ? "Fermée" : e.sales_paused ? "Suspendue" : "Complet";
        lab.textContent = "Billetterie"; pr.textContent = etat; bb.disabled = true; bb.textContent = etat;
      }
      else {

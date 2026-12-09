@@ -193,6 +193,7 @@ GET     /events/{event_id}                                           public
 PUT     /events/{event_id}                                           organisateur
 GET     /events/{event_id}/cover.jpg                                 public
 GET     /events/{event_id}/related                                   public
+PATCH   /events/{event_id}/sales                                     organisateur
 GET     /faq                                                         public
 GET     /favorites                                                   connecte
 POST    /favorites/{event_id}                                        connecte

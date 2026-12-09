@@ -294,6 +294,12 @@ MIGRATIONS = [
         "events.is_demo (événements d'exemple)",
         "ALTER TABLE events ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT false",
     ),
+    # Lot H2 : ventes suspendues (colonne lue par toutes les routes events → ALTER à la main
+    # sur Neon AVANT le push ; ici : filet idempotent)
+    (
+        "events.sales_paused (ventes suspendues)",
+        "ALTER TABLE events ADD COLUMN IF NOT EXISTS sales_paused BOOLEAN NOT NULL DEFAULT false",
+    ),
     # Lot H1 : refus d'une demande d'annulation (table peu lue : migration au démarrage)
     (
         "cancellation_requests.admin_note + decided_* (refus motivé)",

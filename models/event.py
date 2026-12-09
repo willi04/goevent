@@ -33,6 +33,9 @@ class Event(Base):
     # jamais vendu ni réservé ni promu ; masqué des listes dès EXEMPLES_MASQUES_A vrais
     # événements à venir. Lue par toutes les routes events → ALTER à la main AVANT le push.
     is_demo            = Column(Boolean, nullable=False, default=False, server_default="false")
+    # Ventes suspendues par l'organisateur (lot H2) : événement toujours visible, billets vendus
+    # valables, aucune nouvelle vente. Lue par toutes les routes events → ALTER à la main AVANT le push.
+    sales_paused       = Column(Boolean, nullable=False, default=False, server_default="false")
     organizer_id    = Column(Integer, ForeignKey("users.id"))
 
     organizer_user = relationship("User", back_populates="events", foreign_keys=[organizer_id])

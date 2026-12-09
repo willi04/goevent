@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel
 from sqlalchemy import or_, func
 from sqlalchemy.orm import Session
 
@@ -348,6 +349,33 @@ def update_event(
     log_security_event(db, "event_updated", request, current_user.id,
                        "#%d %s · %s" % (event.id, (event.title or "")[:80], ", ".join(sorted(changes))))
     return {"message": "Événement mis à jour", "changed": sorted(changes)}
+
+
+class SalesIn(BaseModel):
+    paused: bool
+
+
+@router.patch("/events/{event_id}/sales")
+@limiter.limit("30/hour", key_func=user_key)
+def set_sales_paused(request: Request, event_id: int, data: SalesIn, db: Session = Depends(get_db),
+                     current_user: User = Depends(get_current_organizer)):
+    """Suspendre / reprendre les ventes (lot H2). L'événement reste visible, les billets vendus
+    restent valables, les paiements déjà en cours se terminent normalement."""
+    event = db.query(Event).filter(
+        Event.id == event_id, Event.organizer_id == current_user.id
+    ).with_for_update().first()
+    if not event:
+        raise HTTPException(404, "Événement introuvable ou non autorisé")
+    if not event.is_active or event.is_demo:
+        raise HTTPException(409, "Événement retiré, annulé ou d'exemple : ventes fermées.")
+    if event.event_date and event.event_date <= datetime.utcnow():
+        raise HTTPException(409, "Événement commencé ou terminé : ventes déjà closes.")
+    if bool(event.sales_paused) != data.paused:
+        event.sales_paused = data.paused
+        db.commit()
+        log_security_event(db, "event_sales_paused" if data.paused else "event_sales_resumed", request,
+                           current_user.id, "#%d %s" % (event.id, (event.title or "")[:80]))
+    return {"sales_paused": bool(event.sales_paused)}
 
 
 @router.delete("/events/{event_id}")

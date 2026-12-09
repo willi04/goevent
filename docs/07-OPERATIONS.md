@@ -444,6 +444,12 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
 - **Catégories** : liste fermée dans `core/event_categories.py` ; ajouter une
   catégorie = l'ajouter à `CATEGORIES` (et au formulaire organisateur).
 
+## Ventes suspendues (lot H2)
+
+- **Avant le push** (console Neon, production) :
+  `SET lock_timeout = '5s'; ALTER TABLE events ADD COLUMN IF NOT EXISTS sales_paused BOOLEAN NOT NULL DEFAULT false;`
+- Contrôle : `SELECT id, title FROM events WHERE sales_paused;`
+
 ## Refus d'une demande d'annulation (lot H1)
 
 - **Avant le push** : `GET /organizer/stats` lit les nouvelles colonnes →

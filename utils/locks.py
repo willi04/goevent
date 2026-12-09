@@ -35,6 +35,8 @@ def lock_event_for_booking(db: Session, event_id: int) -> Event:
         raise HTTPException(404, "Événement introuvable")
     if getattr(event, "is_demo", False):
         raise HTTPException(409, "Événement d'exemple : la billetterie n'est pas ouverte.")
+    if getattr(event, "sales_paused", False):
+        raise HTTPException(409, "Ventes suspendues momentanément par l'organisateur.")
     if event.seats_sold >= event.total_seats:
         raise HTTPException(409, "Plus de places disponibles")
     return event

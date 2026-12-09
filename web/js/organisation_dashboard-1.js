@@ -892,6 +892,13 @@
            ${f.tickets_pending ? `<p class="text-[11px] text-gray-400">${f.tickets_pending} paiement(s) en cours, pas encore comptés.</p>` : ""}
          </div>`;
      const peutModifier = !eventTermine && eventData?.is_active !== false && statutAnnulation !== "traite";
+     const enPause = !!eventData?.sales_paused;
+     const blocVentes = peutModifier ? `
+         ${enPause ? `<p class="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-100 rounded-xl p-3 mb-2">Ventes suspendues : l'événement reste visible, personne ne peut acheter.</p>` : ""}
+         <button data-on-click="basculerVentes(${Number(eventId) || 0}, ${enPause ? "false" : "true"})" class="w-full py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 ${enPause ? "bg-green-600 text-white hover:bg-green-700" : "bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200"} active:scale-95 mb-3">
+           <span class="material-symbols-outlined text-[20px]">${enPause ? "play_arrow" : "pause"}</span>
+           ${enPause ? "Reprendre les ventes" : "Suspendre les ventes"}
+         </button>` : "";
 
      const peutAnnuler = !eventTermine && (!statutAnnulation || statutAnnulation === "rejete");
      let blocAnnulation;
@@ -954,6 +961,7 @@
            <span class="material-symbols-outlined text-[20px]">edit_note</span>
            Modifier l'événement
          </button>` : ""}
+         ${blocVentes}
          <button data-on-click="ouvrirPartageEvenement(${Number(eventId) || 0})" class="w-full py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 bg-blue-50 text-blue-700 hover:bg-blue-100 active:scale-95 border border-blue-100 mb-3">
            <span class="material-symbols-outlined text-[20px]">share</span>
            Partager l'événement
@@ -2587,6 +2595,19 @@ async function soumettreEdition(eventId) {
   }
 }
 
+// Suspendre / reprendre les ventes (lot H2) : PATCH /events/{id}/sales
+async function basculerVentes(eventId, pause) {
+  if (pause && !confirm("Suspendre les ventes ? L'événement reste visible, personne ne pourra acheter tant que vous ne les reprenez pas.")) return;
+  try {
+    await btApi.patch("/events/" + eventId + "/sales", { paused: !!pause });
+    document.querySelectorAll(".fixed.inset-0").forEach((m) => m.remove());
+    btToast(pause ? "Ventes suspendues." : "Ventes reprises.", "success");
+    loadOrganizerStats().catch(() => {});
+  } catch (err) {
+    btToast(err.message || "Erreur", "error");
+  }
+}
+
 function ouvrirModalAnnulationCtx() {
   const g = window._orgGestion;
   if (g) ouvrirModalAnnulation(g.eventId, g.eventTitle);
@@ -2600,7 +2621,7 @@ function copyPromoLinkById(id) {
 window.BT_ACTIONS_LAZY = Object.assign(window.BT_ACTIONS_LAZY || {}, {
   addTierRow: () => addTierRow, clearSegmentFilter: () => clearSegmentFilter,
   ouvrirEditionEvenementCtx: () => ouvrirEditionEvenementCtx, previewEditCover: () => previewEditCover,
-  soumettreEdition: () => soumettreEdition,
+  soumettreEdition: () => soumettreEdition, basculerVentes: () => basculerVentes,
   closeShareModal: () => closeShareModal, confirmerPaiement: () => confirmerPaiement,
   copyPromoLinkById: () => copyPromoLinkById, copyShareLink: () => copyShareLink,
   debounceReloadAudience: () => debounceReloadAudience, deleteAgent: () => deleteAgent,

@@ -449,6 +449,22 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
 - **Catégories** : liste fermée dans `core/event_categories.py` ; ajouter une
   catégorie = l'ajouter à `CATEGORIES` (et au formulaire organisateur).
 
+## CGU et confidentialité du 10/12/2026
+
+- Pages légales servies par le CMS (`site_page_revisions`, version courante = id max du
+  slug) ; le HTML statique de `web/cgu.html` / `web/confidentialite.html` n'est qu'un repli
+  si l'API ne répond pas.
+- Publication : `scripts/2026-12-10_cgu_confidentialite.sql` sur Neon (production) : une
+  nouvelle version par page, construite sur les versions 7 (CGU) et 8 (confidentialité) ;
+  garde-fou : refus si l'une d'elles a changé depuis. Contrôle en fin de script.
+- Retour arrière : back-office → Contenu → Pages légales → Versions → republier la version 7
+  ou 8.
+- Contenu : 4.1/4.2 adresse confirmée ; 5.2 ; 6.1 fondateurs (5, premier événement payant) ;
+  6.3 versements (48 h après le début, validation 48 h ouvrables, refus motivé) et avance sur
+  recettes ; 6.5 fin des ventes ; 6.6 billets de courtoisie ; 8.1/8.2. Confidentialité : Zoho
+  (ZeptoMail) et Google, journal des e-mails 90 j, codes 30 min, billets de courtoisie,
+  achats non terminés visibles par l'Organisateur.
+
 ## Fin des ventes et invitations (lot K)
 
 - **Avant le push** (console Neon, production) :

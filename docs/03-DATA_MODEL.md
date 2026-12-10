@@ -390,6 +390,16 @@ Une ligne par organisateur (`organizer_id` unique) : `rate_pct`, `cap_fcfa`,
 valeurs proposées `AVANCE_TAUX_DEFAUT` (30 %) et `AVANCE_PLAFOND_DEFAUT`
 (250 000 FCFA). Table neuve : `create_all` au démarrage.
 
+### `email_outbox` (journal des e-mails, lot E)
+
+Une ligne par e-mail envoyé par le serveur : `kind` (billet, code,
+annulation, report, desactivation, alerte_retrait, alerte_annulation_admin,
+refus_annulation), `recipient`, `subject`, `status` (`sent` | `failed` |
+`abandoned`), `attempts`, `last_error`, `next_try_at`, `created_at`,
+`sent_at`. `raw` (message complet, QR compris) n'existe que tant qu'un
+envoi en échec reste à relancer, puis est effacé. Lignes supprimées après
+`EMAIL_JOURNAL_JOURS` (90 j). Table neuve : `create_all`.
+
 ### `ticket_scans` (entrées billetterie, lot G)
 
 Une ligne par entrée validée ou en conflit : `ticket_id`, `event_id`,

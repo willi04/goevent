@@ -21,6 +21,7 @@ from models.invitation_quote import InvitationQuote, InvitationQuoteCounter
 from models.founder import FounderOffer
 from models.ticket_scan import TicketScan
 from models.advance import AdvanceAgreement
+from models.email_outbox import EmailOutbox
 
 
 __all__ = [

@@ -96,9 +96,22 @@ class Settings(BaseSettings):
     )
     HASHIDS_MIN_LENGTH: int = 8
 
-    # ── EMAIL (SMTP Gmail) ──────────────────────────────────────
+    # ── EMAIL (SMTP) ────────────────────────────────────────────
+    # Lot E : un seul point d'envoi (core/mailer.py). Par défaut, comportement d'avant : Gmail
+    # avec SENDER_EMAIL / SENDER_PASSWORD. Bascule vers un service dédié (ZeptoMail) en changeant
+    # SMTP_HOST / SMTP_PORT / SMTP_SECURITY / SMTP_USER / SMTP_PASSWORD / MAIL_FROM sur Render.
     SENDER_EMAIL: str = ""
     SENDER_PASSWORD: str = ""
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    SMTP_SECURITY: str = "starttls"      # starttls (587) | ssl (465)
+    SMTP_USER: str = ""                  # vide = SENDER_EMAIL
+    SMTP_PASSWORD: str = ""              # vide = SENDER_PASSWORD
+    MAIL_FROM: str = ""                  # adresse d'expédition ; vide = SENDER_EMAIL
+    MAIL_FROM_NAME: str = "GoEvent"
+    MAIL_REPLY_TO: str = ""              # ex. contact@goevent.africa (réponses des destinataires)
+    MAIL_CONTACT: str = "goevent.africa@gmail.com"   # adresse de contact citée dans les e-mails
+    EMAIL_JOURNAL_JOURS: int = 90        # durée de conservation du journal des envois
 
     # ── INVITATIONS ─────────────────────────────────────────────
     # Canaux de paiement actifs (BPMC : à ajouter à l'ouverture du compte)

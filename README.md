@@ -58,7 +58,7 @@ uvicorn main:app --reload
 ```
 
 Variables obligatoires : `DATABASE_URL`, `SECRET_KEY`, `NGSER_AUTH_TOKEN`, `NGSER_PAYMENT_TOKEN`.
-Variables utiles : `ENV` (`development` en local), `HASHIDS_SALT`, `RECONCILE_SECRET`, `SENDER_EMAIL`, `SENDER_PASSWORD`, `SENTRY_DSN_BACKEND`.
+Variables utiles : `ENV` (`development` en local), `HASHIDS_SALT`, `RECONCILE_SECRET`, `SENDER_EMAIL`, `SENDER_PASSWORD` (ou `SMTP_*` / `MAIL_FROM`, docs/07 § E-mails), `SENTRY_DSN_BACKEND`.
 
 Le frontend (`web/`) est statique : il peut être servi par n’importe quel serveur local (port 5500 autorisé en développement).
 

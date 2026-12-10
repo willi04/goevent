@@ -1,11 +1,10 @@
 """
 core/email.py
-Envoi d'emails transactionnels via SMTP Gmail :
+Contenu des e-mails transactionnels (l'envoi, le journal et les relances : core/mailer.py, lot E) :
 - Billet + QR code après paiement
 - Code de réinitialisation du PIN
 """
 import io
-import smtplib
 from html import escape
 from email.mime.image import MIMEImage
 from email.mime.multipart import MIMEMultipart
@@ -15,6 +14,7 @@ import qrcode
 import qrcode.image.pure
 
 from core.config import settings
+from core.mailer import envoyer, nouveau_message
 
 
 def qr_png(data: str, box_size: int = 10) -> bytes:
@@ -70,10 +70,7 @@ def construire_billet_email(email_client, ticket, event, amount, tickets=None):
     à transmettre aux personnes concernées."""
     tickets = list(tickets or [ticket])
     n = len(tickets)
-    msg = MIMEMultipart("related")
-    msg["From"] = f"GoEvent <{settings.SENDER_EMAIL}>"
-    msg["To"] = email_client
-    msg["Subject"] = f"🎟️ Confirmation & Billet{'s' if n > 1 else ''} : {event.title}" + (f" ({n} billets)" if n > 1 else "")
+    msg = nouveau_message(email_client, f"🎟️ Confirmation & Billet{'s' if n > 1 else ''} : {event.title}" + (f" ({n} billets)" if n > 1 else ""), "related")
     lien_magique = _lien_billet(ticket)
     label_prix = "🎟️ ENTRÉE GRATUITE" if amount <= 0 else f"💰 Montant : {amount} FCFA"
     if n > 1:
@@ -105,32 +102,15 @@ def _esc(s):
 
 
 def envoyer_billet_email(email_client, nom_client, ticket, event, amount, tickets=None):
-    if not settings.SENDER_EMAIL or not settings.SENDER_PASSWORD:
-        print("⚠️ Email credentials missing, skipping email")
-        return
 
     msg = construire_billet_email(email_client, ticket, event, amount, tickets=tickets)
 
-    try:
-        server = smtplib.SMTP("smtp.gmail.com", 587, timeout=10)
-        server.starttls()
-        server.login(settings.SENDER_EMAIL, settings.SENDER_PASSWORD)
-        server.send_message(msg)
-        server.quit()
-        print(f"📧 Email envoyé avec succès à {email_client}")
-    except Exception as e:
-        print(f"❌ Erreur lors de l'envoi de l'email : {e}")
+    envoyer(msg, "billet")
 
 
 def envoyer_mail_code(email_client, code_secret):
-    if not settings.SENDER_EMAIL or not settings.SENDER_PASSWORD:
-        print("⚠️ Email credentials missing")
-        return
 
-    msg = MIMEMultipart()
-    msg["From"] = f"GoEvent <{settings.SENDER_EMAIL}>"
-    msg["To"] = email_client
-    msg["Subject"] = "🔒 Votre code de sécurité GoEvent"
+    msg = nouveau_message(email_client, "🔒 Votre code de sécurité GoEvent")
 
     html_body = f"""
     <html>
@@ -154,15 +134,7 @@ def envoyer_mail_code(email_client, code_secret):
 
     msg.attach(MIMEText(html_body, "html"))
 
-    try:
-        server = smtplib.SMTP("smtp.gmail.com", 587, timeout=10)
-        server.starttls()
-        server.login(settings.SENDER_EMAIL, settings.SENDER_PASSWORD)
-        server.send_message(msg)
-        server.quit()
-        print(f"🔒 Code de sécurité envoyé à {email_client}")
-    except Exception as e:
-        print(f"❌ Erreur envoi code de sécurité : {e}")
+    envoyer(msg, "code")
 
 def envoyer_mail_annulation(email_client, nom_client, event_title, amount, is_refund):
     """
@@ -170,14 +142,8 @@ def envoyer_mail_annulation(email_client, nom_client, event_title, amount, is_re
     is_refund=True  → annonce du remboursement (délai de la politique de remboursement § 2.1)
     is_refund=False → rien n'avait été payé (billet gratuit, ancienne réservation cash)
     """
-    if not settings.SENDER_EMAIL or not settings.SENDER_PASSWORD:
-        print("⚠️ Email credentials missing, skipping email")
-        return
 
-    msg = MIMEMultipart()
-    msg["From"] = f"GoEvent <{settings.SENDER_EMAIL}>"
-    msg["To"] = email_client
-    msg["Subject"] = "❌ Événement annulé : " + " ".join(str(event_title or "").split())[:120]
+    msg = nouveau_message(email_client, "❌ Événement annulé : " + " ".join(str(event_title or "").split())[:120])
     nom_client, event_title = _esc(nom_client), _esc(event_title)   # saisis par des tiers
 
     if is_refund:
@@ -223,7 +189,7 @@ def envoyer_mail_annulation(email_client, nom_client, event_title, amount, is_re
             {refund_block}
 
             <p style="color: #6b7280; font-size: 12px; line-height: 1.5; margin-top: 25px;">
-                Pour toute question, contactez notre support à <a href="mailto:support@goevent.africa" style="color: #00502c;">support@goevent.africa</a>.
+                Pour toute question, contactez notre support à <a href="mailto:{_esc(settings.MAIL_CONTACT)}" style="color: #00502c;">{_esc(settings.MAIL_CONTACT)}</a>.
             </p>
 
             <p style="color: #aaa; font-size: 11px; margin-top: 20px;">
@@ -236,26 +202,12 @@ def envoyer_mail_annulation(email_client, nom_client, event_title, amount, is_re
 
     msg.attach(MIMEText(html_body, "html"))
 
-    try:
-        server = smtplib.SMTP("smtp.gmail.com", 587, timeout=10)
-        server.starttls()
-        server.login(settings.SENDER_EMAIL, settings.SENDER_PASSWORD)
-        server.send_message(msg)
-        server.quit()
-        print(f"📧 Email annulation envoyé à {email_client}")
-    except Exception as e:
-        print(f"❌ Erreur envoi email annulation : {e}")
+    envoyer(msg, "annulation")
 
 
 def envoyer_mail_desactivation(email_orga, nom_orga, event_title, motif):
     """Prévient l'organisateur qu'un événement a été retiré du site par l'équipe (lot 5)."""
-    if not settings.SENDER_EMAIL or not settings.SENDER_PASSWORD:
-        print("⚠️ Email credentials missing, skipping email")
-        return
-    msg = MIMEMultipart()
-    msg["From"] = f"GoEvent <{settings.SENDER_EMAIL}>"
-    msg["To"] = email_orga
-    msg["Subject"] = f"Événement retiré du site : {event_title}"
+    msg = nouveau_message(email_orga, "Événement retiré du site : " + " ".join(str(event_title or "").split())[:100])
     html_body = f"""
     <html><body style="font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px;">
       <div style="background:#ffffff; max-width:500px; margin:0 auto; padding:30px; border-radius:20px; border:1px solid #e2e2e2;">
@@ -271,30 +223,17 @@ def envoyer_mail_desactivation(email_orga, nom_orga, event_title, motif):
     </body></html>
     """
     msg.attach(MIMEText(html_body, "html"))
-    try:
-        server = smtplib.SMTP("smtp.gmail.com", 587, timeout=10)
-        server.starttls()
-        server.login(settings.SENDER_EMAIL, settings.SENDER_PASSWORD)
-        server.send_message(msg)
-        server.quit()
-    except Exception as e:
-        print(f"❌ Erreur e-mail désactivation : {e}")
+    envoyer(msg, "desactivation")
 
 
 def envoyer_alerte_numero_retrait(email_orga, nom_orga, ancien, nouveau, montant):
     """Alerte au titulaire du compte : le numéro Orange Money de réception des retraits a changé
     (si ce n'est pas lui, son compte est compromis et la cagnotte serait détournée)."""
-    if not settings.SENDER_EMAIL or not settings.SENDER_PASSWORD:
-        print("⚠️ Email credentials missing, skipping email")
-        return
     def masque(n):
         n = str(n or "")
         return ("•" * max(0, len(n) - 4) + n[-4:]) if n else "aucun"
     montant_txt = f"{int(montant):,}".replace(",", " ")
-    msg = MIMEMultipart()
-    msg["From"] = f"GoEvent <{settings.SENDER_EMAIL}>"
-    msg["To"] = email_orga
-    msg["Subject"] = "Sécurité : numéro de réception de vos retraits modifié"
+    msg = nouveau_message(email_orga, "Sécurité : numéro de réception de vos retraits modifié")
     html_body = f"""
     <html><body style="font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px;">
       <div style="background:#ffffff; max-width:500px; margin:0 auto; padding:30px; border-radius:20px; border:1px solid #e2e2e2;">
@@ -312,21 +251,11 @@ def envoyer_alerte_numero_retrait(email_orga, nom_orga, ancien, nouveau, montant
     </body></html>
     """
     msg.attach(MIMEText(html_body, "html"))
-    try:
-        server = smtplib.SMTP("smtp.gmail.com", 587, timeout=10)
-        server.starttls()
-        server.login(settings.SENDER_EMAIL, settings.SENDER_PASSWORD)
-        server.send_message(msg)
-        server.quit()
-    except Exception as e:
-        print(f"❌ Erreur e-mail alerte numéro de retrait : {e}")
+    envoyer(msg, "alerte_retrait")
 
 def envoyer_alerte_annulation_admin(destinataires, nom_orga, event_title, event_id, event_date, billets_payes):
     """Alerte l'équipe : un organisateur demande l'annulation d'un événement (à traiter dans
     Back-office → Annulations). Avant : un print() dans les logs, personne n'était prévenu."""
-    if not settings.SENDER_EMAIL or not settings.SENDER_PASSWORD:
-        print("⚠️ Email credentials missing, skipping email")
-        return
     quand = event_date.strftime("%d/%m/%Y %H:%M") + " UTC" if event_date else "date inconnue"
     html_body = f"""
     <html><body style="font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px;">
@@ -343,19 +272,9 @@ def envoyer_alerte_annulation_admin(destinataires, nom_orga, event_title, event_
     </body></html>
     """
     for dest in destinataires:
-        msg = MIMEMultipart()
-        msg["From"] = f"GoEvent <{settings.SENDER_EMAIL}>"
-        msg["To"] = dest
-        msg["Subject"] = "Demande d'annulation : " + " ".join(str(event_title or "").split())[:80]
+        msg = nouveau_message(dest, "Demande d'annulation : " + " ".join(str(event_title or "").split())[:80])
         msg.attach(MIMEText(html_body, "html"))
-        try:
-            server = smtplib.SMTP("smtp.gmail.com", 587, timeout=10)
-            server.starttls()
-            server.login(settings.SENDER_EMAIL, settings.SENDER_PASSWORD)
-            server.send_message(msg)
-            server.quit()
-        except Exception as e:
-            print(f"❌ Erreur e-mail alerte annulation : {e}")
+        envoyer(msg, "alerte_annulation_admin")
 
 
 def _bangui(dt):
@@ -370,9 +289,6 @@ def envoyer_mail_report(email_dest, nom, event_title, old_date, new_date, old_lo
     """Report / changement de lieu décidé par GoEvent (POST /admin/events/{id}/reschedule).
     Acheteur : billet valable pour la nouvelle date, remboursement possible sous 7 jours
     (politique de remboursement § 2.2). Organisateur : simple confirmation."""
-    if not settings.SENDER_EMAIL or not settings.SENDER_PASSWORD:
-        print("⚠️ Email credentials missing, skipping email")
-        return
     lignes = []
     if new_date != old_date:
         lignes.append(f"Date : <s>{_esc(_bangui(old_date))}</s> → <strong>{_esc(_bangui(new_date))}</strong> (heure de Bangui)")
@@ -381,7 +297,7 @@ def envoyer_mail_report(email_dest, nom, event_title, old_date, new_date, old_lo
     if acheteur:
         suite = ("Votre billet reste <strong>valable</strong> : vous n'avez rien à faire. Si vous ne pouvez pas venir, "
                  "vous pouvez demander le remboursement intégral <strong>dans les 7 jours</strong> en écrivant à "
-                 "goevent.africa@gmail.com avec votre numéro de billet.")
+                 f"{_esc(settings.MAIL_CONTACT)} avec votre numéro de billet.")
     else:
         suite = "Le report est enregistré sur GoEvent et les acheteurs ont été prévenus."
     html_body = f"""
@@ -398,26 +314,13 @@ def envoyer_mail_report(email_dest, nom, event_title, old_date, new_date, old_lo
       </div>
     </body></html>
     """
-    msg = MIMEMultipart()
-    msg["From"] = f"GoEvent <{settings.SENDER_EMAIL}>"
-    msg["To"] = email_dest
-    msg["Subject"] = "Changement : " + " ".join(str(event_title or "").split())[:100]
+    msg = nouveau_message(email_dest, "Changement : " + " ".join(str(event_title or "").split())[:100])
     msg.attach(MIMEText(html_body, "html"))
-    try:
-        server = smtplib.SMTP("smtp.gmail.com", 587, timeout=10)
-        server.starttls()
-        server.login(settings.SENDER_EMAIL, settings.SENDER_PASSWORD)
-        server.send_message(msg)
-        server.quit()
-    except Exception as e:
-        print(f"❌ Erreur e-mail report : {e}")
+    envoyer(msg, "report")
 
 
 def envoyer_refus_annulation(email_dest, nom, event_title, motif):
     """Demande d'annulation refusée par l'équipe (lot H1) : l'événement reste en vente."""
-    if not settings.SENDER_EMAIL or not settings.SENDER_PASSWORD:
-        print("⚠️ Email credentials missing, skipping email")
-        return
     html_body = f"""
     <html><body style="font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px;">
       <div style="background:#ffffff; max-width:500px; margin:0 auto; padding:30px; border-radius:20px; border:1px solid #e2e2e2;">
@@ -429,20 +332,10 @@ def envoyer_refus_annulation(email_dest, nom, event_title, motif):
           <p style="color:#1a1c1c; font-size:14px; margin:0;">Motif : {_esc(motif)}</p>
         </div>
         <p style="color:#4b5563; font-size:14px; line-height:1.6;">Vous pouvez faire une nouvelle demande
-          depuis votre tableau de bord, ou nous écrire à goevent.africa@gmail.com.</p>
+          depuis votre tableau de bord, ou nous écrire à {_esc(settings.MAIL_CONTACT)}.</p>
       </div>
     </body></html>
     """
-    msg = MIMEMultipart()
-    msg["From"] = f"GoEvent <{settings.SENDER_EMAIL}>"
-    msg["To"] = email_dest
-    msg["Subject"] = "Demande d'annulation refusée : " + " ".join(str(event_title or "").split())[:90]
+    msg = nouveau_message(email_dest, "Demande d'annulation refusée : " + " ".join(str(event_title or "").split())[:90])
     msg.attach(MIMEText(html_body, "html"))
-    try:
-        server = smtplib.SMTP("smtp.gmail.com", 587, timeout=10)
-        server.starttls()
-        server.login(settings.SENDER_EMAIL, settings.SENDER_PASSWORD)
-        server.send_message(msg)
-        server.quit()
-    except Exception as e:
-        print(f"❌ Erreur e-mail refus annulation : {e}")
+    envoyer(msg, "refus_annulation")

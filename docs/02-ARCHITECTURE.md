@@ -140,7 +140,8 @@ d'aucun fichier de `api/` (sens du flux d'import strict).
 | `payment_processing.py` | Traitement unifié des réponses NGSER (source unique webhook + cron) |
 | `reconcile.py` | Cron de réconciliation des paiements en attente |
 | `migrations.py` | Migrations de schéma idempotentes exécutées au démarrage |
-| `email.py` | Envoi d'emails transactionnels (codes de réinitialisation) |
+| `email.py` | Contenu des e-mails transactionnels (billet, code, annulation, report, alertes) |
+| `mailer.py` | Point d'envoi unique (lot E) : transport SMTP réglable, journal `email_outbox`, relances |
 
 ### Le dossier `models/`
 
@@ -776,10 +777,10 @@ GoEvent, par choix conscient :
 - **Pas de cache Redis ou Memcached.** PostgreSQL Neon répond à la demande,
   le volume actuel ne le justifie pas. À reconsidérer au-delà de quelques
   centaines de requêtes par seconde.
-- **Pas de queue de tâches (Celery, RQ).** Les seules opérations qui
-  bénéficieraient d'une queue sont les envois d'emails. Actuellement
-  synchrones, leur migration vers `BackgroundTasks` de FastAPI est
-  identifiée comme amélioration post-lancement.
+- **Pas de queue de tâches (Celery, RQ).** Les e-mails partent en
+  `BackgroundTasks` ; un envoi en échec est gardé dans `email_outbox` et
+  relancé par la réconciliation (5 min, 15 min, 1 h, 3 h ; abandon après
+  5 tentatives ou 24 h ; codes de sécurité jamais relancés), lot E.
 - **Pas de tests automatisés exhaustifs.** Quelques tests pytest critiques
   sur les flux paiement sont identifiés comme priorité immédiate
   post-lancement. La discipline actuelle repose sur la revue manuelle et la

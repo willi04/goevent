@@ -317,5 +317,14 @@ async def _reconcile_all(db: Session) -> dict:
     # Prospects : devis non convertis anonymisés 12 mois après leur date de validité (lot 4.5)
     from core.quotes import purge_due as purge_quotes
     summary["quotes_anonymized"] = purge_quotes(db)
+    # E-mails en échec relancés (lot E) ; SMTP bloquant → hors de la boucle asynchrone
+    import asyncio
+    from core.mailer import purger_journal, relancer_envois
+    try:
+        summary["emails"] = await asyncio.to_thread(relancer_envois)
+        summary["emails_purged"] = purger_journal(db)
+    except Exception as e:        # jamais au détriment de la réconciliation des paiements
+        db.rollback()
+        summary["emails"] = {"error": type(e).__name__}
     print(f"🔄 Réconciliation terminée : {summary}")
     return {"status": "success", "summary": summary}

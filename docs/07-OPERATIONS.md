@@ -95,6 +95,11 @@ Liste complète et commentée : `.env.example`. Points critiques :
   Rotation immédiate en cas de fuite. ⚠️ Elle chiffre aussi les secrets de
   double authentification : après rotation, chaque compte à 2FA doit la
   réactiver (procédure « 2FA perdue » ci-dessous, pour tous les comptes).
+- E-mails (lot E, `core/mailer.py`) : `SMTP_HOST`, `SMTP_PORT`,
+  `SMTP_SECURITY` (`starttls` | `ssl`), `SMTP_USER`, `SMTP_PASSWORD`,
+  `MAIL_FROM`, `MAIL_FROM_NAME`, `MAIL_REPLY_TO`, `MAIL_CONTACT`. Vides :
+  Gmail avec `SENDER_EMAIL` / `SENDER_PASSWORD` (comportement d'avant).
+  Ne jamais afficher `SMTP_PASSWORD` ni `SENDER_PASSWORD`.
 - `TWO_FACTOR_STAFF_DEADLINE` (AAAA-MM-JJ, UTC, défaut `2026-12-07`) : date à
   partir de laquelle la double authentification est obligatoire pour le staff
   (l'admin : toujours). Modifiable sans déploiement de code. À la date, les
@@ -443,6 +448,29 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
   `event_unpublished`.
 - **Catégories** : liste fermée dans `core/event_categories.py` ; ajouter une
   catégorie = l'ajouter à `CATEGORIES` (et au formulaire organisateur).
+
+## E-mails (lot E)
+
+- **Bascule vers ZeptoMail** (domaine `goevent.africa` vérifié dans
+  ZeptoMail, adresse d'envoi `billets@goevent.africa` déclarée) : sur Render,
+  `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `SMTP_PASSWORD`
+  tels qu'affichés dans ZeptoMail → « SMTP & API Info » ;
+  `MAIL_FROM=billets@goevent.africa` ; `MAIL_REPLY_TO=contact@goevent.africa`.
+  Puis : achat test (billet reçu), « PIN oublié » test (code reçu),
+  `SELECT kind, status, last_error FROM email_outbox ORDER BY id DESC LIMIT 10;`
+  Si tout est `sent` : retirer `SENDER_PASSWORD` (mot de passe d'application
+  Gmail) de Render et le révoquer côté Google.
+- **Retour arrière** : vider les variables `SMTP_*` et `MAIL_FROM` (Gmail).
+- **Surveillance** :
+  `SELECT kind, status, count(*) FROM email_outbox WHERE created_at > now() - interval '1 day' GROUP BY 1, 2;`
+  Échecs : `SELECT id, kind, recipient, attempts, last_error, created_at FROM email_outbox WHERE status <> 'sent' ORDER BY id DESC LIMIT 20;`
+  Un billet `abandoned` : renvoyer le billet depuis le back-office (nouveau QR)
+  ou transmettre le lien `/ticket/view`.
+- **Relances** : par la réconciliation (résumé `emails`), 10 par passage,
+  arrêt après 2 échecs de suite (service en panne).
+- **Adresse de contact** citée dans les e-mails : `MAIL_CONTACT` (défaut
+  `goevent.africa@gmail.com` ; avant, l'e-mail d'annulation citait
+  `support@goevent.africa`, adresse qui n'existe pas).
 
 ## Avance sur recettes (lot L)
 

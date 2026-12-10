@@ -222,6 +222,7 @@ GET     /my-events                                                   organisateu
 POST    /organizer/advance-request                                   organisateur
 GET     /organizer/agents                                            organisateur
 DELETE  /organizer/agents/{agent_id}                                 organisateur
+PATCH   /organizer/agents/{agent_id}                                 organisateur
 GET     /organizer/audience                                          organisateur
 GET     /organizer/audience/export                                   organisateur
 GET     /organizer/audience/segments                                 organisateur

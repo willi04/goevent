@@ -25,6 +25,8 @@ from core.email import envoyer_alerte_annulation_admin, envoyer_alerte_numero_re
 from models.partner import CancellationRequest
 from schemas.partner import CancelRequestCreate
 from schemas.auth import AgentCreate
+from pydantic import BaseModel
+from core.scan_events import refus_cible_agent
 from utils.serializers import _event_dict
 
 router = APIRouter()
@@ -258,6 +260,9 @@ def create_agent(agent: AgentCreate, db: Session = Depends(get_db),
     ).first()
     if not event:
         raise HTTPException(404, "Événement introuvable")
+    refus = refus_cible_agent(db, event)   # lot I : pas d'agent sur un événement terminé, annulé, exemple
+    if refus:
+        raise HTTPException(409, refus)
 
     org_name_actuel = current_user.org_name or current_user.full_name
 
@@ -348,12 +353,54 @@ def get_agents(db: Session = Depends(get_db), current_user: User = Depends(get_c
         events = db.query(Event).filter(Event.id.in_(event_ids)).all()
         events_map = {e.id: e for e in events}
 
+    def _gere_par_goevent(a):
+        ev = events_map.get(a.agent_event_id)
+        return a.org_name == "GoEvent" or (ev is not None and ev.visibility == "private")
+
     return [{
         "id": a.id,
         "full_name": a.full_name,
         "phone_number": a.phone_number,
+        "event_id": a.agent_event_id,
         "event_name": events_map[a.agent_event_id].title if a.agent_event_id in events_map else "Événement supprimé",
+        "event_date": (events_map[a.agent_event_id].event_date.isoformat() + "Z"
+                       if a.agent_event_id in events_map and events_map[a.agent_event_id].event_date else None),
+        "managed_by_goevent": _gere_par_goevent(a),   # invitations : réaffectation par GoEvent seulement
     } for a in agents]
+
+
+class AgentReassign(BaseModel):
+    event_id: int
+
+
+@router.patch("/organizer/agents/{agent_id}")
+@limiter.limit("30/hour", key_func=user_key)
+def reassign_agent(request: Request, agent_id: int, data: AgentReassign, db: Session = Depends(get_db),
+                   current_user: User = Depends(get_current_organizer)):
+    """Lot I : rattacher un agent de l'équipe à un autre événement de l'organisateur (même compte,
+    même PIN). Son scanner suit au prochain chargement (/agent/current-event lu en base) ; ses
+    droits de scan passent immédiatement au nouvel événement (_can_operate_event)."""
+    agent = _my_agents_query(db, current_user).filter(User.id == agent_id, User.is_active == True).first()  # noqa: E712
+    if not agent:
+        raise HTTPException(404, "Agent introuvable")
+    actuel = db.query(Event).filter(Event.id == agent.agent_event_id).first()
+    if agent.org_name == "GoEvent" or (actuel is not None and actuel.visibility == "private"):
+        raise HTTPException(409, "Agent d'invitations géré par GoEvent : réaffectation par GoEvent.")
+    cible = db.query(Event).filter(Event.id == data.event_id, Event.organizer_id == current_user.id).first()
+    if not cible:
+        raise HTTPException(404, "Événement introuvable")
+    if cible.id == agent.agent_event_id:
+        raise HTTPException(400, "L'agent est déjà affecté à cet événement.")
+    refus = refus_cible_agent(db, cible)
+    if refus:
+        raise HTTPException(409, refus)
+    ancien = agent.agent_event_id
+    agent.agent_event_id = cible.id
+    db.commit()
+    log_security_event(db, "agent_reassigned", request, current_user.id,
+                       "Agent %d : événement %s -> %d" % (agent.id, ancien, cible.id))
+    return {"id": agent.id, "event_id": cible.id, "event_name": cible.title,
+            "message": "%s est affecté à « %s »." % (agent.full_name, cible.title)}
 
 
 @router.delete("/organizer/agents/{agent_id}")

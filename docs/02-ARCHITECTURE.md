@@ -230,6 +230,8 @@ photo) : `btAuth.loadProfile()` → `GET /auth/me` (+ `GET /auth/me/picture`),
 jamais mis en cache dans le navigateur. Scanner : l'identifiant du dernier
 événement contrôlé (`goevent_offline_last`) rejoint les listes hors ligne
 (purgées à la déconnexion et 48 h après l'événement) pour démarrer hors ligne.
+`btAuth.logout` efface aussi ces listes, sauf les files d'entrées non
+synchronisées (lot I : l'organisateur scanne avec son propre compte).
 
 Durées : admin/staff 12 h ; agent 7 jours ; fans et organisateurs 7 jours
 d'inactivité, 30 jours au plus (7 jours en mode corps). `POST /auth/logout`
@@ -582,6 +584,23 @@ Les textes, images et liens des pages publiques sont modifiables depuis
   Pas de validation des événements avant mise en ligne (décision CTO
   09/12) : la protection reste le versement 48 h après l'événement et la
   validation de chaque retrait.
+- **Scanner de l'organisateur** (lot I, `core/scan_events.py`) :
+  `scanner.html` accepte agents ET organisateurs. Entrées : « Ouvrir le
+  scanner » dans la gestion d'un événement et bandeau « Jour J » de l'accueil
+  (événement dans les 24 h ou en cours) → `scanner.html?event=ID`.
+  `GET /agent/current-event[?event_id=]` : agent → son événement, sans choix ;
+  organisateur → l'événement demandé (un des siens, 404 sinon), sinon le
+  premier « contrôlable » (non annulé, pas un exemple, jusqu'à 12 h après le
+  début, du plus proche au plus lointain), plus `events` pour le sélecteur.
+  Avant : son dernier événement CRÉÉ (liste hors ligne fausse le soir d'un
+  événement créé avant un autre). `/scan` reçoit `event_id` : billet d'un
+  autre événement du même organisateur → 409, jamais brûlé (journal
+  `scan_wrong_event`). « Quitter » d'un organisateur = retour au tableau de
+  bord (pour un agent : suppression du compte, inchangé).
+- **Réaffectation d'un agent** (lot I) : `PATCH /organizer/agents/{id}`
+  `{event_id}` (30/h, journal `agent_reassigned`) ; même compte, même PIN ;
+  droits de scan basculés aussitôt ; bouton « événement » dans Équipe.
+  `/organizer/create-agent` refuse aussi un événement terminé, annulé ou exemple.
 - **Avance sur recettes** (lot L, `core/advances.py`, docs/04) :
   `POST /organizer/advance-request` ; ouverte organisateur par organisateur
   par l'admin (`/admin/organizers/{id}/advance`, bouton « Avance… » dans

@@ -395,6 +395,49 @@
      }
  }
 
+ // ── SCANNER (lot I) ─────────────────────────────────────────
+ // Contrôlable : pas annulé, pas un exemple, jusqu'à 12 h après le début (core/scan_events.py).
+ const SCAN_FENETRE_MS = 12 * 3600 * 1000;
+ function evenementControlable(e) {
+   if (!e || !e.event_date || e.cancellation_status === "traite" || e.is_demo) return false;
+   return Date.now() < new Date(e.event_date).getTime() + SCAN_FENETRE_MS;
+ }
+ function lienScanner(eventId) {
+   return "scanner.html?event=" + encodeURIComponent(Number(eventId) || 0);
+ }
+ // Bandeau jour J : événement dans les 24 h ou en cours → « Ouvrir le scanner » en tête de l'accueil
+ function renderBandeauJourJ(events) {
+   const box = document.getElementById("jourj-banner");
+   if (!box) return;
+   const now = Date.now();
+   const jourJ = (events || []).filter((e) => {
+     if (!evenementControlable(e)) return false;
+     const t = new Date(e.event_date).getTime();
+     return t - now <= 24 * 3600 * 1000;
+   }).sort((a, b) => new Date(a.event_date) - new Date(b.event_date));
+   if (!jourJ.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+   box.innerHTML = jourJ.map((e) => {
+     const d = new Date(e.event_date);
+     const heure = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+     const quand = d.getTime() <= now ? "En cours depuis " + heure
+       : (d.toDateString() === new Date().toDateString() ? "Aujourd'hui à " : "Demain à ") + heure;
+     const vendus = Number(e.seats_sold) || 0;
+     return `
+       <div class="bg-[#00502c] text-white rounded-3xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+         <div class="min-w-0">
+           <p class="text-[11px] font-bold uppercase tracking-widest text-white/70">Jour J</p>
+           <p class="text-lg font-black font-headline truncate">${_btEscapeHtml(e.title)}</p>
+           <p class="text-sm text-white/80 font-medium">${quand} · ${vendus.toLocaleString("fr-FR")} billet(s)</p>
+           <p class="text-xs text-white/70 mt-1">Ouvrez le scanner une fois avec du réseau avant l'ouverture des portes : la liste des billets se télécharge sur le téléphone.</p>
+         </div>
+         <a href="${lienScanner(e.id)}" class="shrink-0 bg-white text-[#00502c] px-5 py-3 rounded-2xl font-bold text-[15px] flex items-center justify-center gap-2 active:scale-95 transition-all">
+           <span class="material-symbols-outlined text-[20px]">qr_code_scanner</span> Ouvrir le scanner
+         </a>
+       </div>`;
+   }).join("");
+   box.classList.remove("hidden");
+ }
+
  async function loadOrganizerStats() {
    try {
      // 1. On s'assure d'avoir l'historique des retraits pour déduire le solde disponible
@@ -402,6 +445,7 @@
  
      const stats = await btApi.get("/organizer/stats");
      window.lastOrganizerStats = stats;
+     renderBandeauJourJ(stats.events);   // lot I
      
      // 2. Injection des données de base
      if (document.getElementById("s-sold"))
@@ -702,11 +746,15 @@
    const select = document.getElementById("ag-event");
    try {
      const stats = await btApi.get("/organizer/stats");
-     if (stats.events && stats.events.length > 0) {
+     window.lastOrganizerStats = window.lastOrganizerStats || stats;
+     // Lot I : événements encore contrôlables seulement (le serveur refuse les autres)
+     const cibles = (stats.events || []).filter((e) => evenementControlable(e) && e.visibility !== "private")
+       .sort((a, b) => new Date(a.event_date) - new Date(b.event_date));
+     if (cibles.length > 0) {
        select.innerHTML =
          '<option value="">Sélectionnez un événement...</option>' +
-         stats.events
-           .map((e) => `<option value="${e.id}">${_btEscapeHtml(e.title)}</option>`)
+         cibles
+           .map((e) => `<option value="${Number(e.id) || 0}">${_btEscapeHtml(e.title)} · ${new Date(e.event_date).toLocaleDateString("fr-FR")}</option>`)
            .join("");
      } else {
        select.innerHTML =
@@ -727,6 +775,7 @@
        return;
      }
 
+     window._orgAgents = agents;
      container.innerHTML = agents
        .map(
          (a) => `
@@ -738,12 +787,17 @@
                <div>
                    <p class="font-bold text-gray-900 text-sm">${_btEscapeHtml(a.full_name)}</p>
                    <p class="text-xs text-gray-500 flex items-center gap-1 mt-0.5"><span class="material-symbols-outlined text-[14px]">phone_iphone</span> ${_btEscapeHtml(a.phone_number)}</p>
-                   <p class="text-[10px] font-bold text-primary mt-1 px-2 py-0.5 bg-primary/10 rounded-full inline-block truncate max-w-[150px] sm:max-w-[200px]">🎟️ ${_btEscapeHtml(a.event_name)}</p>
+                   <p class="text-[10px] font-bold text-primary mt-1 px-2 py-0.5 bg-primary/10 rounded-full inline-block truncate max-w-[150px] sm:max-w-[200px]">🎟️ ${_btEscapeHtml(a.event_name)}${a.event_date ? " · " + new Date(a.event_date).toLocaleDateString("fr-FR") : ""}</p>
                </div>
            </div>
-           <button data-on-click="deleteAgent(${Number(a.id) || 0})" class="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors shrink-0">
+           <div class="flex items-center gap-1 shrink-0">
+             ${a.managed_by_goevent ? "" : `<button data-on-click="ouvrirReaffectation(${Number(a.id) || 0})" title="Affecter à un autre événement" class="p-2 text-gray-500 hover:text-primary hover:bg-primary/10 rounded-xl transition-colors">
+               <span class="material-symbols-outlined">event</span>
+             </button>`}
+             <button data-on-click="deleteAgent(${Number(a.id) || 0})" class="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors">
                <span class="material-symbols-outlined">delete</span>
-           </button>
+             </button>
+           </div>
        </div>
    `,
        )
@@ -804,6 +858,54 @@
    } catch (error) {
      if (typeof btToast === "function")
        btToast("Erreur lors de la suppression", "error");
+   }
+ }
+
+ // 5. Réaffecter un agent à un autre événement (lot I) : même compte, même PIN
+ async function ouvrirReaffectation(agentId) {
+   const a = (window._orgAgents || []).find((x) => x.id === agentId);
+   if (!a) return;
+   let stats = window.lastOrganizerStats;
+   if (!stats) {
+     try { stats = await btApi.get("/organizer/stats"); window.lastOrganizerStats = stats; }
+     catch (e) { btToast(e.message || "Erreur", "error"); return; }
+   }
+   const cibles = (stats.events || []).filter((e) => evenementControlable(e) && e.visibility !== "private" && e.id !== a.event_id)
+     .sort((x, y) => new Date(x.event_date) - new Date(y.event_date));
+   if (!cibles.length) { btToast("Aucun autre événement à venir.", "error"); return; }
+   const modal = document.createElement("div");
+   modal.className = "fixed inset-0 bg-black/50 backdrop-blur-sm z-[60] flex items-center justify-center p-4";
+   modal.innerHTML = `
+     <div class="bg-white rounded-3xl max-w-md w-full p-6 relative shadow-2xl text-left">
+       <button data-on-click="closeClosest(this, '.fixed')" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600">
+         <span class="material-symbols-outlined">close</span>
+       </button>
+       <h3 class="text-xl font-black font-headline text-gray-900 mb-1">Changer d'événement</h3>
+       <p class="text-sm text-gray-500 font-medium mb-5">${_btEscapeHtml(a.full_name)} · actuellement : ${_btEscapeHtml(a.event_name)}</p>
+       <label class="block text-sm font-bold text-gray-700 mb-2">Nouvel événement</label>
+       <select id="reassign-event" class="w-full bg-white border border-gray-300 rounded-xl px-4 py-3.5 outline-none font-semibold text-gray-900 mb-3">
+         ${cibles.map((e) => `<option value="${Number(e.id) || 0}">${_btEscapeHtml(e.title)} · ${new Date(e.event_date).toLocaleDateString("fr-FR")}</option>`).join("")}
+       </select>
+       <p class="text-xs text-gray-500 mb-5">L'agent garde son numéro et son PIN. Il ne pourra plus contrôler l'ancien événement ; son scanner passe au nouveau à la prochaine ouverture.</p>
+       <button id="btn-reassign" data-on-click="confirmerReaffectation(${Number(agentId) || 0})" class="w-full py-4 rounded-xl font-bold bg-primary text-white active:scale-95 shadow-md flex items-center justify-center gap-2">
+         <span class="material-symbols-outlined text-[20px]">check_circle</span> Confirmer
+       </button>
+     </div>`;
+   document.body.appendChild(modal);
+ }
+
+ async function confirmerReaffectation(agentId) {
+   const eventId = parseInt(document.getElementById("reassign-event").value, 10);
+   const btn = document.getElementById("btn-reassign");
+   btn.disabled = true;
+   try {
+     const r = await btApi.patch("/organizer/agents/" + agentId, { event_id: eventId });
+     btToast(r.message || "Agent réaffecté.", "success");
+     document.querySelectorAll(".fixed.inset-0").forEach((m) => m.remove());
+     loadAgents();
+   } catch (e) {
+     btToast(e.message || "Erreur", "error");
+     btn.disabled = false;
    }
  }
 
@@ -920,6 +1022,13 @@
            ${enPause ? "Reprendre les ventes" : "Suspendre les ventes"}
          </button>` : "";
 
+     // Lot I : scanner de l'organisateur ouvert directement sur CET événement
+     const blocScanner = evenementControlable(eventData) ? `
+         <a href="${lienScanner(eventId)}" class="w-full py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 bg-[#00502c] text-white hover:opacity-90 active:scale-95 mb-3">
+           <span class="material-symbols-outlined text-[20px]">qr_code_scanner</span>
+           Ouvrir le scanner
+         </a>` : "";
+
      const peutAnnuler = !eventTermine && (!statutAnnulation || statutAnnulation === "rejete");
      let blocAnnulation;
      if (statutAnnulation === "traite") {
@@ -982,6 +1091,7 @@
            <span class="material-symbols-outlined text-[20px]">edit_note</span>
            Modifier l'événement
          </button>` : ""}
+         ${blocScanner}
          ${blocVentes}
          <button data-on-click="ouvrirPartageEvenement(${Number(eventId) || 0})" class="w-full py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 bg-blue-50 text-blue-700 hover:bg-blue-100 active:scale-95 border border-blue-100 mb-3">
            <span class="material-symbols-outlined text-[20px]">share</span>
@@ -2692,6 +2802,7 @@ window.BT_ACTIONS_LAZY = Object.assign(window.BT_ACTIONS_LAZY || {}, {
   ouvrirEditionEvenementCtx: () => ouvrirEditionEvenementCtx, previewEditCover: () => previewEditCover,
   soumettreEdition: () => soumettreEdition, basculerVentes: () => basculerVentes,
   ouvrirModalAvance: () => ouvrirModalAvance, confirmerAvance: () => confirmerAvance,
+  ouvrirReaffectation: () => ouvrirReaffectation, confirmerReaffectation: () => confirmerReaffectation,
   closeShareModal: () => closeShareModal, confirmerPaiement: () => confirmerPaiement,
   copyPromoLinkById: () => copyPromoLinkById, copyShareLink: () => copyShareLink,
   debounceReloadAudience: () => debounceReloadAudience, deleteAgent: () => deleteAgent,

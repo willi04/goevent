@@ -8,13 +8,18 @@ let statsRefreshInterval = null;
 
 document.addEventListener("DOMContentLoaded", async () => {
   // Garde auth (déplacée ici pour éviter race condition <head>)
-  if (typeof requireAuth === "function") requireAuth(["agent"]);
+  // Lot I : l'organisateur contrôle aussi ses entrées (tableau de bord → « Ouvrir le scanner »)
+  if (typeof requireAuth === "function") requireAuth(["agent", "organizer", "organisation"]);
+  if (estOrganisateur()) preparerSortieOrganisateur();
 
   const pageTitle = document.getElementById("scanner-title");
+  const eventDemande = parseInt(new URLSearchParams(location.search).get("event") || "", 10) || null;
 
   // Récupération du nom + ID de l'event courant
   try {
-    const response = await btApi.get("/agent/current-event");
+    // Organisateur : ?event= (bouton du tableau de bord) sinon événement en cours ou prochain (serveur)
+    const response = await btApi.get("/agent/current-event" +
+      (estOrganisateur() && eventDemande ? "?event_id=" + eventDemande : ""));
     if (pageTitle) {
       pageTitle.textContent = `Scanner - ${response.event_name}`;
     }
@@ -22,6 +27,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     // event_id : depuis la réponse OU depuis le user en localStorage (fallback)
     currentEventId = response.event_id || (btAuth.getUser() || {}).agent_event_id || null;
     isPrivateEvent = response.visibility === "private";
+    if (response.can_switch) renderChoixEvenement(response.events || [], currentEventId, response.event_name);
+    if (estOrganisateur() && !currentEventId && pageTitle) pageTitle.textContent = "Aucun événement à contrôler";
     if (currentEventId) {
       lsSet("goevent_offline_meta:" + currentEventId, { private: isPrivateEvent, title: response.event_name });
       lsSet("goevent_offline_last", currentEventId);   // démarrage hors ligne (purgé à la déconnexion)
@@ -30,7 +37,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (pageTitle)
       pageTitle.textContent = "Scanner - Contrôle des billets";
     // Hors ligne : dernier événement contrôlé sur ce téléphone (le profil n'est plus stocké)
-    currentEventId = (btAuth.getUser() || {}).agent_event_id || lsGet("goevent_offline_last", null) || null;
+    currentEventId = (estOrganisateur() && eventDemande) || (btAuth.getUser() || {}).agent_event_id
+      || lsGet("goevent_offline_last", null) || null;
     // Hors ligne au démarrage : on reprend ce qui a été enregistré sur le téléphone
     const meta = currentEventId ? lsGet("goevent_offline_meta:" + currentEventId, null) : null;
     if (meta) {
@@ -689,7 +697,9 @@ function markTicketLocal(ticketId) {
 }
 async function scanTicket() {
   try {
-    const r = await withTimeout(btApi.post("/scan", { qr_data: lastScan.text, client_uuid: lastScan.uuid }), ONLINE_TIMEOUT_MS);
+    // event_id : un billet d'un autre événement du même organisateur est refusé (lot I)
+    const r = await withTimeout(btApi.post("/scan", { qr_data: lastScan.text, client_uuid: lastScan.uuid,
+      event_id: currentEventId ? Number(currentEventId) : null }), ONLINE_TIMEOUT_MS);
     setNet(true);
     if (r && r.valid) {
       markTicketLocal(r.ticket_id);
@@ -813,8 +823,53 @@ function onScanFailure(error) {
   // On la laisse vide pour ne pas polluer la console du navigateur.
 }
 
+// ── ORGANISATEUR DANS LE SCANNER (lot I) ──
+function estOrganisateur() {
+  const u = btAuth.getUser() || {};
+  return u.role === "organizer" || u.role === "organisation";
+}
+// « Quitter » d'un agent supprime son compte : pour l'organisateur, simple retour au tableau de bord
+function preparerSortieOrganisateur() {
+  const btn = document.querySelector('button[data-on-click="logoutAgent()"]');
+  if (!btn) return;
+  btn.className = "flex items-center gap-2 px-4 py-2 bg-gray-100 text-gray-700 rounded-xl font-bold text-sm hover:bg-gray-200 active:scale-95 transition-all shrink-0";
+  btn.innerHTML = '<span class="material-symbols-outlined" style="font-size: 20px">arrow_back</span><span class="hidden sm:inline">Tableau de bord</span>';
+}
+function renderChoixEvenement(events, courant, titreCourant) {
+  const box = document.getElementById("event-switch");
+  const sel = document.getElementById("event-select");
+  if (!box || !sel) return;
+  const liste = events.slice();
+  if (courant && !liste.some((e) => e.id === Number(courant))) liste.unshift({ id: Number(courant), title: titreCourant || "Événement", event_date: null });
+  if (liste.length < 2) return;   // un seul événement : rien à choisir
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  sel.innerHTML = liste.map((e) => {
+    const d = e.event_date ? new Date(e.event_date) : null;
+    const quand = d ? " · " + d.toLocaleDateString("fr-FR", { day: "2-digit", month: "short" }) + " " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "";
+    return `<option value="${Number(e.id) || 0}"${Number(e.id) === Number(courant) ? " selected" : ""}>${esc(e.title)}${quand}</option>`;
+  }).join("");
+  box.classList.remove("hidden");
+}
+function changerEvenementScanner() {
+  const id = parseInt(document.getElementById("event-select").value, 10);
+  if (!id || id === Number(currentEventId)) return;
+  if ((lsGet(queueKey(), []).length || lsGet(tqueueKey(), []).length) &&
+      !confirm("Des entrées hors ligne de cet événement ne sont pas encore synchronisées. Changer quand même ? (elles restent sur le téléphone)")) {
+    document.getElementById("event-select").value = String(currentEventId);
+    return;
+  }
+  window.location.href = "scanner.html?event=" + id;
+}
+
 // 5. Permettre à l'Agent de finir sa journée
 async function logoutAgent() {
+  if (estOrganisateur()) {
+    // Organisateur : on garde la liste hors ligne (il revient au scanner) ; pas de suppression de compte
+    if ((lsGet(queueKey(), []).length || lsGet(tqueueKey(), []).length) &&
+        !confirm("Des entrées hors ligne ne sont pas encore synchronisées. Quitter quand même ? (elles restent sur le téléphone)")) return;
+    window.location.href = "organisation_dashboard.html";
+    return;
+  }
   const confirmed = confirm(
     "⚠️ ATTENTION\n\n" +
     "Quitter va SUPPRIMER DÉFINITIVEMENT votre compte agent.\n" +
@@ -852,5 +907,6 @@ async function logoutAgent() {
 
 // Actions data-on-* de la page (docs/05, « Actions déclaratives »)
 window.BT_ACTIONS_LAZY = Object.assign(window.BT_ACTIONS_LAZY || {}, {
+  changerEvenementScanner: () => changerEvenementScanner,
   closeManual: () => closeManual, logoutAgent: () => logoutAgent, manualBack: () => manualBack, onManualInput: () => onManualInput, openManual: () => openManual, refreshOfflineList: () => refreshOfflineList, refuseReentry: () => refuseReentry, relancerScanner: () => relancerScanner, submitManual: () => submitManual,
 });

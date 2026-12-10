@@ -11,7 +11,7 @@
 
     <!-- Bibliothèque de lecture figée et hébergée chez nous (html5-qrcode 2.3.8, Apache-2.0) -->
     <script src="vendor/html5-qrcode-2.3.8.min.js"></script>
-    <script src="bt-api.js?v=2026112912"></script>
+    <script src="bt-api.js?v=2026121001"></script>
 
     <style>
       body {
@@ -62,6 +62,12 @@
         <span class="hidden sm:inline">Quitter</span>
       </button>
     </header>
+
+    <!-- Lot I : organisateur → choix de l'événement contrôlé (agents : jamais affiché) -->
+    <div id="event-switch" class="hidden mb-4 bg-white p-3 rounded-2xl shadow-sm border border-gray-100">
+      <label for="event-select" class="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">Événement contrôlé</label>
+      <select id="event-select" data-on-change="changerEvenementScanner()" class="w-full bg-white border border-gray-200 rounded-xl px-3 py-2.5 font-semibold text-gray-900 text-sm"></select>
+    </div>
 
     <!-- ════════════════════════════════════════════════════════ -->
     <!-- BANDEAU AFFLUENCE TEMPS RÉEL (refresh auto /30s)        -->
@@ -236,6 +242,6 @@
         Scanner le suivant
       </button>
     </div>
-    <script src="/js/scanner-1.js?v=2026120901"></script>
+    <script src="/js/scanner-1.js?v=2026121001"></script>
   </body>
 </html>

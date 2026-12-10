@@ -488,6 +488,14 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
 - **Conflits** (même billet sur deux téléphones hors ligne) :
   `SELECT * FROM ticket_scans WHERE conflict ORDER BY synced_at DESC;`
 - Journaux : `ticket_offline_list`, `ticket_offline_sync`.
+- **Organisateur sans agent** (lot I) : tableau de bord → gestion de
+  l'événement → « Ouvrir le scanner » (ou bandeau « Jour J » sur l'accueil),
+  la veille avec du réseau pour le test et le téléchargement de la liste.
+  Plusieurs événements : sélecteur « Événement contrôlé » en haut du scanner.
+- **Agent pour un autre événement** : Équipe → icône événement sur la ligne
+  de l'agent (même numéro, même PIN). Journal : `agent_reassigned`.
+- **Billet d'un autre événement présenté** : refus « Billet d'un autre
+  événement : … » (journal `scan_wrong_event`), le billet reste valable.
 
 ## Offre fondateurs (lot D)
 

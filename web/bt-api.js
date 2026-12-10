@@ -375,6 +375,12 @@ const btAuth = {
     // + keepalive : elle part même si la page appelante navigue aussitôt.
     var rt = _btLs("bt_refresh_token"), cookie = !rt && !!_btHint();
     _btLsDel(); _btClearHint();
+    // Listes hors ligne du scanner (empreintes, noms des porteurs) : effacées à la déconnexion,
+    // y compris celles de l'organisateur qui a contrôlé ses entrées (lot I). Les files d'entrées
+    // non synchronisées (queue / tqueue) restent : les effacer perdrait des entrées réelles.
+    try { Object.keys(localStorage).filter(function (k) { return k.indexOf("goevent_offline_") === 0 &&
+        k.indexOf("goevent_offline_queue:") !== 0 && k.indexOf("goevent_offline_tqueue:") !== 0; })
+      .forEach(function (k) { localStorage.removeItem(k); }); } catch (e) { /* stockage indisponible */ }
     _btMem.token = null; _btMem.user = null; _btReady = null;
     var leave = function () { window.location.href = "index.html"; };
     if (!rt && !cookie) return leave();

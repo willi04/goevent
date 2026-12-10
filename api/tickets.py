@@ -312,6 +312,11 @@ def valider_billet(request: Request, data: ScanTicket, db: Session = Depends(get
         log_security_event(db, "scan_forbidden", request, current_user.id,
                            f"Scan refusé ticket {ticket.id} (event {ticket.event_id})")
         raise HTTPException(403, "Ce billet appartient à un autre événement.")
+    if data.event_id is not None and ticket.event_id != data.event_id:
+        # Lot I : billet d'un AUTRE événement du même organisateur → refusé, jamais brûlé
+        log_security_event(db, "scan_wrong_event", request, current_user.id,
+                           f"Scan refusé ticket {ticket.id} (event {ticket.event_id}, scanner sur {data.event_id})")
+        raise HTTPException(409, "Billet d'un autre événement : « %s »." % (ticket.event.title or "?"))
 
     info = scan_details(ticket, ticket.event)   # lot G : catégorie, personnes, « Pour : … »
     cid = scan_cid(data.client_uuid)

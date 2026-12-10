@@ -21,6 +21,9 @@ class ScanTicket(BaseModel):
     client_uuid: Optional[str] = Field(None, max_length=40)
     # invitations à séances : l'agent a accepté le retour d'une personne déjà entrée dans la séance
     reentry: bool = False
+    # Lot I : événement ouvert dans le scanner. Un organisateur contrôle TOUS ses événements :
+    # sans ce champ, à l'entrée du concert A il pouvait valider (et brûler) un billet de sa soirée B.
+    event_id: Optional[int] = None
 
 
 class TicketSyncItem(BaseModel):

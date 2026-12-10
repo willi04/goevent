@@ -87,7 +87,11 @@ Colonnes essentielles :
 - `orange_money` : numéro de réception des retraits pour les
   organisateurs, distinct du `phone_number` de connexion.
 - `agent_event_id` : pour les comptes agent, événement auquel ils sont
-  rattachés (accès scanner limité à cet event).
+  rattachés (accès scanner limité à cet event). Posé par l'organisateur
+  propriétaire à la création, modifiable ensuite (`PATCH /organizer/agents/{id}`,
+  lot I) vers un autre de ses événements à venir ; jamais vers un événement
+  privé (agents d'invitations posés par GoEvent), annulé, exemple ou terminé
+  depuis plus de 12 h (`core/scan_events.refus_cible_agent`).
 - `sales_code` (lot 4.5) : code de référence d'un commercial (`COM-PRENOM`),
   unique sans casse (`uq_users_sales_code`), figé dès qu'il est porté par un
   devis, un dossier, un pack ou une commission.

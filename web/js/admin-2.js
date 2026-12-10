@@ -415,6 +415,9 @@
                  class="action-btn btn-primary text-xs flex-shrink-0">
            Valider le paiement
          </button>
+         <button data-on-click="refuserRetrait(${Number(p.id)})" class="action-btn text-xs flex-shrink-0" style="background:#fef2f2;color:#b91c1c">
+           Refuser
+         </button>
        </div>
      `
          ).join("");
@@ -445,6 +448,18 @@
      listPending.innerHTML = '<div class="text-center text-red-500 text-sm py-8">Erreur de chargement</div>';
      if(listHistory) listHistory.innerHTML = '<tr><td colspan="6" class="text-center text-red-500 text-sm py-8">Erreur de chargement</td></tr>';
    }
+ }
+
+ // Lot J : refus motivé d'une demande en attente (aucun virement) ; l'organisateur reçoit le motif
+ async function refuserRetrait(id) {
+   const motif = prompt("Motif du refus (envoyé à l'organisateur, 5 caractères au moins) :");
+   if (motif === null) return;
+   if (motif.trim().length < 5) { btToast("Motif trop court.", "error"); return; }
+   try {
+     await btApi.post(`/admin/payouts/${id}/reject`, { reason: motif.trim() });
+     btToast("Demande refusée, organisateur prévenu.", "success");
+     loadFinance();
+   } catch (e) { btToast(e.message || "Erreur", "error"); }
  }
 
  async function validerRetrait(id, amount, phone, avance) {
@@ -2177,5 +2192,5 @@ window.BT_ACTIONS_LAZY = Object.assign(window.BT_ACTIONS_LAZY || {}, {
   toggleSlide: () => toggleSlide, toggleStaff: () => toggleStaff, toggleUser: () => toggleUser,
   gererAvance: () => gererAvance,
   transferStaff: () => transferStaff, updateFeedbackStatus: () => updateFeedbackStatus,
-  updatePartner: () => updatePartner, validerRetrait: () => validerRetrait,
+  updatePartner: () => updatePartner, validerRetrait: () => validerRetrait, refuserRetrait: () => refuserRetrait,
 });

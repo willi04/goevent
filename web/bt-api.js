@@ -1982,6 +1982,19 @@ function btEmailField(id) {
 function btEmailBanner() {
   var u = btAuth.getUser() || {};
   var old = document.getElementById("bt-email-banner");
+  // Lot J : organisateur sans adresse → ni paiements, ni résumés, ni alertes
+  var orgaSans = !u.email && !u.email_pending && (u.role === "organizer" || u.role === "organisation");
+  if (orgaSans) {
+    var bo = old || document.createElement("div");
+    bo.id = "bt-email-banner";
+    bo.className = "mx-4 md:mx-8 mt-4 mb-2 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3";
+    bo.innerHTML = '<p class="text-sm text-amber-900"><b>Ajoutez votre adresse e-mail.</b> Elle est nécessaire pour demander vos paiements ' +
+      "et recevoir le résumé de vos ventes, les avis de versement et les alertes de sécurité.</p>" +
+      '<button type="button" class="shrink-0 px-4 py-2 rounded-xl bg-amber-600 text-white font-bold text-sm">Ajouter</button>';
+    bo.querySelector("button").onclick = btShowEmail;
+    if (!old) (document.querySelector("main") || document.body).insertBefore(bo, (document.querySelector("main") || document.body).firstChild);
+    return;
+  }
   if (!u.email_pending) { if (old) old.remove(); return; }
   var main = document.querySelector("main") || document.body;
   var b = old || document.createElement("div");

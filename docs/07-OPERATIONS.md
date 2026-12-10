@@ -449,6 +449,18 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
 - **Catégories** : liste fermée dans `core/event_categories.py` ; ajouter une
   catégorie = l'ajouter à `CATEGORIES` (et au formulaire organisateur).
 
+## Notifications organisateur (lot J)
+
+- Aucune action au déploiement (table `notifications_sent` créée au démarrage).
+- **Refuser un retrait ou une avance** : back-office → Finances → « Refuser »
+  (motif envoyé à l'organisateur ; statut `annule`, montant de nouveau
+  disponible). Journal : `payout_refused`.
+- **Contrôle** : résumé de réconciliation (`notifications`), puis
+  `SELECT kind, ref, created_at FROM notifications_sent ORDER BY id DESC LIMIT 20;`
+  et `SELECT kind, status, count(*) FROM email_outbox WHERE created_at > now() - interval '1 day' GROUP BY 1, 2;`
+- **Équipe** : l'alerte « retrait / avance à valider » part aux comptes admin
+  qui ont une adresse confirmée.
+
 ## Vérification des adresses e-mail (lot V)
 
 - **Avant le push** (console Neon, production) :

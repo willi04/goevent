@@ -25,7 +25,16 @@ def client():
 
 
 def phone():
-    return "+23675%06d" % random.randint(0, 999999)
+    """Numéro libre : la base de test est conservée d'un passage à l'autre ; un tirage au hasard
+    parmi 1 million finissait par retomber sur un numéro existant (échecs aléatoires)."""
+    db = SessionLocal()
+    try:
+        while True:
+            n = "+2367%d%06d" % (random.choice((0, 2, 3, 4, 5, 6, 7)), random.randint(0, 999999))
+            if not db.query(User.id).filter(User.phone_number == n).first():
+                return n
+    finally:
+        db.close()
 
 
 def mkuser(role="fan", **kw):

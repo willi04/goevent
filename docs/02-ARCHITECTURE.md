@@ -595,6 +595,15 @@ Les textes, images et liens des pages publiques sont modifiables depuis
   Pas de validation des événements avant mise en ligne (décision CTO
   09/12) : la protection reste le versement 48 h après l'événement et la
   validation de chaque retrait.
+- **Notifications organisateur** (lot J, `core/notifications.py`, tournées
+  par la réconciliation) : versement effectué (retrait ou avance passé
+  `paye`, 3 derniers jours), résumé des ventes de la veille (dès 8 h à Bangui,
+  seulement s'il y a eu des ventes), rappel la veille d'un événement (4 h à
+  40 h avant, de 8 h à 20 h à Bangui ; scanner, agents). Envois immédiats :
+  retrait refusé (`POST /admin/payouts/{id}/reject`, motif, statut `annule`),
+  annulation acceptée, alerte équipe à chaque demande de retrait ou d'avance.
+  Adresse confirmée seulement (lot V) ; bandeau « Ajoutez votre adresse
+  e-mail » pour l'organisateur qui n'en a pas.
 - **Scanner de l'organisateur** (lot I, `core/scan_events.py`) :
   `scanner.html` accepte agents ET organisateurs. Entrées : « Ouvrir le
   scanner » dans la gestion d'un événement et bandeau « Jour J » de l'accueil

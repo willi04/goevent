@@ -21,7 +21,7 @@ from models.payment import Payment, PayoutRequest
 from core.payouts import cagnottes_retirables, controle_retrait, finances
 from core.advances import AVANCE, controle_avance, etat_avances
 from core.founders import evenements_fondateurs
-from core.email import envoyer_alerte_annulation_admin, envoyer_alerte_numero_retrait
+from core.email import envoyer_alerte_annulation_admin, envoyer_alerte_numero_retrait, envoyer_alerte_retrait_admin
 from models.partner import CancellationRequest
 from schemas.partner import CancelRequestCreate
 from schemas.auth import AgentCreate
@@ -88,6 +88,12 @@ def _demande_versement(request: Request, data: dict, background_tasks: Backgroun
         if user.email:
             background_tasks.add_task(envoyer_alerte_numero_retrait, user.email, user.org_name or user.full_name,
                                       ancien, phone_number, int(montant))
+    # Lot J : l'équipe est prévenue (une avance se traite avant le début de l'événement)
+    admins = [e for (e,) in db.query(User.email).filter(User.role == "admin", User.is_active == True,  # noqa: E712
+                                                         User.email.isnot(None)).all() if e]
+    if admins:
+        background_tasks.add_task(envoyer_alerte_retrait_admin, admins, user.org_name or user.full_name,
+                                  event.title, int(montant), kind == AVANCE, event.event_date)
     log_security_event(db, "advance_requested" if kind == AVANCE else "payout_requested", request, user.id,
                        f"{'Avance' if kind == AVANCE else 'Retrait'} {new_request.id} : {int(montant)} FCFA, "
                        f"événement {event.id} -> {phone_number}")

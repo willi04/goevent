@@ -391,6 +391,40 @@ async def validate_payout(request: Request, payout_id: int, db: Session = Depend
             detail="Service de transfert injoignable : retrait laissé EN COURS, vérification automatique. Ne pas relancer.")
 
 
+class PayoutRejectIn(BaseModel):
+    reason: str = Field(..., min_length=5, max_length=500)
+
+
+@router.post("/admin/payouts/{payout_id}/reject")
+@limiter.limit("20/minute")
+def reject_payout(payout_id: int, data: PayoutRejectIn, request: Request, background_tasks: BackgroundTasks,
+                  db: Session = Depends(get_db), current_user: User = Depends(get_current_admin)):
+    """Lot J : refus motivé d'une demande de retrait ou d'avance EN ATTENTE (aucun virement lancé).
+    Statut « annule » : le montant redevient disponible ; l'organisateur reçoit le motif. Avant :
+    une demande à ne pas payer restait « en attente » sans issue."""
+    payout = db.query(PayoutRequest).filter(PayoutRequest.id == payout_id).with_for_update().first()
+    if not payout:
+        raise HTTPException(404, "Demande de retrait introuvable")
+    if payout.status != "en_attente":
+        raise HTTPException(409, "Seule une demande en attente peut être refusée (statut : %s)." % payout.status)
+    motif = " ".join("".join(ch for ch in data.reason if ord(ch) >= 32).split())
+    if len(motif) < 5:
+        raise HTTPException(422, "Motif trop court")
+    payout.status = "annule"
+    payout.processed_at = datetime.utcnow()
+    db.commit()
+    log_security_event(db, "payout_refused", request, current_user.id,
+                       f"Payout {payout.id} [{payout.kind}] {payout.amount} FCFA refusé : {motif}"[:500])
+    from core.email import envoyer_retrait_refuse
+    orga = db.query(User).filter(User.id == payout.organizer_id).first()
+    event = db.query(Event).filter(Event.id == payout.event_id).first()
+    if orga and orga.email:
+        background_tasks.add_task(envoyer_retrait_refuse, orga.email, orga.org_name or orga.full_name,
+                                  event.title if event else "votre événement", payout.amount, motif,
+                                  payout.kind == "avance")
+    return {"ok": True, "status": "annule"}
+
+
 # ── ANNULATIONS ─────────────────────────────────────────────────
 @router.get("/admin/cancellations")
 def get_admin_cancellations(db: Session = Depends(get_db), current_user: User = Depends(get_current_admin)):
@@ -572,6 +606,12 @@ def approve_cancellation(request_id: int, request: Request, background_tasks: Ba
     for email, name, title, amount, is_refund in emails_queued:
         if email:
             background_tasks.add_task(envoyer_mail_annulation, email, name, title, amount, is_refund)
+    # Lot J : l'organisateur est prévenu (adresse confirmée)
+    from core.email import envoyer_annulation_acceptee
+    orga = db.query(User).filter(User.id == event.organizer_id).first()
+    if orga and orga.email:
+        background_tasks.add_task(envoyer_annulation_acceptee, orga.email, orga.org_name or orga.full_name,
+                                  event.title, refunds_created)
 
     log_security_event(db, "event_cancelled_with_refunds", request, current_user.id,
                        f"Event #{event.id} annulé : {refunds_created} remboursement(s), "

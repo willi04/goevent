@@ -396,3 +396,131 @@ def envoyer_alerte_changement_email(ancienne, nom, nouvelle, confirme=False):
                           else "Sécurité : votre adresse e-mail a été remplacée")
     msg.attach(MIMEText(html_body, "html"))
     envoyer(msg, "alerte_email")
+
+
+# ── NOTIFICATIONS ORGANISATEUR ET ÉQUIPE (lot J) ────────────────
+_SITE = "https://goevent.africa"
+
+
+def _fcfa(n):
+    return f"{int(round(float(n or 0))):,}".replace(",", " ") + " FCFA"
+
+
+def _cadre(titre, corps, bouton=None):
+    lien = (f'<p style="text-align:center;margin:24px 0 0 0;"><a href="{_esc(bouton[1])}" style="display:inline-block;'
+            f'background:#00502c;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:12px;'
+            f'font-weight:bold;font-size:14px;">{_esc(bouton[0])}</a></p>') if bouton else ""
+    return f"""
+    <html><body style="font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px;">
+      <div style="background:#ffffff; max-width:520px; margin:0 auto; padding:30px; border-radius:20px; border:1px solid #e2e2e2;">
+        <h2 style="color:#00502c; margin:0 0 5px 0;">GoEvent</h2>
+        <p style="color:#888; font-size:10px; text-transform:uppercase; letter-spacing:2px; margin:0 0 20px 0;">{_esc(titre)}</p>
+        {corps}{lien}
+        <p style="color:#aaa; font-size:11px; margin-top:24px;">Une question ? Répondez à cet e-mail ou écrivez à {_esc(settings.MAIL_CONTACT)}.</p>
+      </div>
+    </body></html>"""
+
+
+def _envoyer_html(dest, sujet, html, kind):
+    msg = nouveau_message(dest, sujet)
+    msg.attach(MIMEText(html, "html"))
+    envoyer(msg, kind)
+
+
+def envoyer_versement_effectue(dest, nom, event_title, montant, numero, avance=False):
+    quoi = "Votre avance sur recettes" if avance else "Votre paiement"
+    n = str(numero or "")
+    masque = ("•" * max(0, len(n) - 4) + n[-4:]) if n else "votre numéro Orange Money"
+    corps = f"""
+        <p style="color:#1a1c1c;font-size:15px;">Bonjour {_esc(nom or "")},</p>
+        <p style="color:#4b5563;font-size:14px;line-height:1.6;">{quoi} pour <strong>{_esc(event_title)}</strong> a été envoyé.</p>
+        <div style="background:#f0fdf4;border-left:4px solid #00502c;padding:12px 15px;margin:18px 0;">
+          <p style="color:#00502c;font-size:20px;font-weight:bold;margin:0;">{_fcfa(montant)}</p>
+          <p style="color:#4b5563;font-size:13px;margin:6px 0 0 0;">Vers {_esc(masque)} (Orange Money)</p>
+        </div>
+        {"<p style='color:#4b5563;font-size:13px;line-height:1.6;'>Ce montant sera déduit de votre paiement après l'événement.</p>" if avance else ""}
+        <p style="color:#4b5563;font-size:13px;line-height:1.6;">Vous ne le voyez pas d'ici quelques heures ? Répondez à cet e-mail.</p>"""
+    _envoyer_html(dest, ("Avance versée : " if avance else "Paiement envoyé : ") + _fcfa(montant),
+                  _cadre("Versement", corps, ("Voir mes finances", _SITE + "/organisation_dashboard.html")), "versement")
+
+
+def envoyer_retrait_refuse(dest, nom, event_title, montant, motif, avance=False):
+    corps = f"""
+        <p style="color:#1a1c1c;font-size:15px;">Bonjour {_esc(nom or "")},</p>
+        <p style="color:#4b5563;font-size:14px;line-height:1.6;">Votre demande {"d'avance" if avance else "de paiement"} de
+          <strong>{_fcfa(montant)}</strong> pour <strong>{_esc(event_title)}</strong> n'a pas été acceptée. Aucun argent n'a été envoyé.</p>
+        <div style="background:#fff7ed;border-left:4px solid #c2410c;padding:12px 15px;margin:18px 0;">
+          <p style="color:#1a1c1c;font-size:14px;margin:0;">Motif : {_esc(motif)}</p>
+        </div>
+        <p style="color:#4b5563;font-size:14px;line-height:1.6;">Le montant reste disponible : vous pouvez refaire une demande
+          depuis votre tableau de bord une fois le point réglé.</p>"""
+    _envoyer_html(dest, ("Avance refusée : " if avance else "Demande de paiement refusée : ")
+                  + " ".join(str(event_title or "").split())[:80],
+                  _cadre("Paiement", corps, ("Mon tableau de bord", _SITE + "/organisation_dashboard.html")), "retrait_refuse")
+
+
+def envoyer_annulation_acceptee(dest, nom, event_title, billets_rembourses):
+    corps = f"""
+        <p style="color:#1a1c1c;font-size:15px;">Bonjour {_esc(nom or "")},</p>
+        <p style="color:#4b5563;font-size:14px;line-height:1.6;">Votre demande d'annulation de <strong>{_esc(event_title)}</strong>
+          a été acceptée. L'événement est retiré du site et les acheteurs ont été prévenus par e-mail.</p>
+        <div style="background:#f9fafb;padding:12px 15px;border-radius:10px;margin:18px 0;">
+          <p style="color:#1a1c1c;font-size:14px;margin:0;">Billets payés à rembourser : <strong>{int(billets_rembourses)}</strong></p>
+          <p style="color:#4b5563;font-size:13px;margin:6px 0 0 0;">GoEvent rembourse les acheteurs (prix du billet, frais de service exclus,
+          selon la politique de remboursement). Aucun paiement de cet événement ne vous sera versé.</p>
+        </div>"""
+    _envoyer_html(dest, "Annulation acceptée : " + " ".join(str(event_title or "").split())[:90],
+                  _cadre("Annulation", corps), "annulation_acceptee")
+
+
+def envoyer_resume_ventes(dest, nom, jour, lignes):
+    """lignes : [{title, payes, gratuits, brut, part, restantes}] — ventes de la veille (heure de Bangui)."""
+    rows = "".join(
+        f"""<tr><td style="padding:8px 0;border-bottom:1px solid #eee;color:#1a1c1c;font-size:13px;"><strong>{_esc(l["title"])}</strong>
+              <br><span style="color:#6b7280;font-size:12px;">{int(l["payes"])} payé(s){(" · " + str(int(l["gratuits"])) + " gratuit(s)") if l["gratuits"] else ""}
+              {(" · " + str(int(l["restantes"])) + " place(s) restante(s)") if l["restantes"] is not None else ""}</span></td>
+            <td style="padding:8px 0;border-bottom:1px solid #eee;text-align:right;font-size:13px;color:#00502c;font-weight:bold;white-space:nowrap;">{_fcfa(l["part"])}</td></tr>"""
+        for l in lignes)
+    total = sum(float(l["part"] or 0) for l in lignes)
+    nb = sum(int(l["payes"]) + int(l["gratuits"]) for l in lignes)
+    corps = f"""
+        <p style="color:#1a1c1c;font-size:15px;">Bonjour {_esc(nom or "")},</p>
+        <p style="color:#4b5563;font-size:14px;line-height:1.6;">Vos ventes du <strong>{_esc(jour)}</strong> : {nb} billet(s),
+          <strong>{_fcfa(total)}</strong> pour vous (après commission).</p>
+        <table style="width:100%;border-collapse:collapse;margin:14px 0;">{rows}</table>
+        <p style="color:#6b7280;font-size:12px;line-height:1.5;">Paiement possible 48 h après chaque événement, depuis votre tableau de bord.
+          Résumé envoyé seulement les jours avec des ventes.</p>"""
+    _envoyer_html(dest, f"Vos ventes du {jour} : {_fcfa(total)}",
+                  _cadre("Résumé des ventes", corps, ("Voir le détail", _SITE + "/organisation_dashboard.html")), "resume_ventes")
+
+
+def envoyer_rappel_veille(dest, nom, event_title, event_date, vendus, agents, event_id):
+    corps = f"""
+        <p style="color:#1a1c1c;font-size:15px;">Bonjour {_esc(nom or "")},</p>
+        <p style="color:#4b5563;font-size:14px;line-height:1.6;"><strong>{_esc(event_title)}</strong> a lieu le
+          <strong>{_esc(_bangui(event_date))}</strong> (heure de Bangui). {int(vendus)} billet(s) vendu(s).</p>
+        <div style="background:#f0fdf4;border-left:4px solid #00502c;padding:12px 15px;margin:18px 0;">
+          <p style="color:#1a1c1c;font-size:14px;margin:0 0 6px 0;font-weight:bold;">Avant l'ouverture des portes</p>
+          <p style="color:#4b5563;font-size:13px;margin:0;line-height:1.7;">
+            1. Ouvrez le scanner <strong>avec du réseau</strong> sur chaque téléphone : la liste des billets s'y télécharge et le
+               contrôle marche ensuite sans connexion.<br>
+            2. Agents : {int(agents)} affecté(s) à cet événement{" — ajoutez-en dans l'onglet Équipe si besoin" if not agents else ""}.<br>
+            3. Gardez les téléphones chargés ; ne vous déconnectez pas tant que des entrées restent à synchroniser.</p>
+        </div>"""
+    _envoyer_html(dest, "Demain : " + " ".join(str(event_title or "").split())[:90],
+                  _cadre("Jour J", corps, ("Ouvrir le scanner", f"{_SITE}/scanner.html?event={int(event_id)}")), "rappel_veille")
+
+
+def envoyer_alerte_retrait_admin(destinataires, nom_orga, event_title, montant, avance, event_date):
+    quand = _bangui(event_date)
+    corps = f"""
+        <p style="color:#1a1c1c;font-size:15px;">{"Avance sur recettes" if avance else "Demande de paiement"} à valider</p>
+        <div style="background:#fef2f2;border-left:4px solid #b91c1c;padding:12px 15px;margin:18px 0;">
+          <p style="color:#1a1c1c;font-size:14px;margin:0;"><strong>{_fcfa(montant)}</strong> · {_esc(nom_orga)}</p>
+          <p style="color:#4b5563;font-size:13px;margin:6px 0 0 0;">{_esc(event_title)} — {_esc(quand)}</p>
+        </div>
+        {"<p style='color:#b91c1c;font-size:13px;'>Avance : à traiter avant le début de l'événement.</p>" if avance else ""}
+        <p style="color:#4b5563;font-size:14px;">Back-office → Finances → retraits en attente.</p>"""
+    for dest in destinataires:
+        _envoyer_html(dest, ("Avance à valider : " if avance else "Retrait à valider : ") + _fcfa(montant),
+                      _cadre("Équipe", corps), "alerte_retrait_admin")

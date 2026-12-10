@@ -326,5 +326,11 @@ async def _reconcile_all(db: Session) -> dict:
     except Exception as e:        # jamais au détriment de la réconciliation des paiements
         db.rollback()
         summary["emails"] = {"error": type(e).__name__}
+    # Notifications organisateur : versements, résumé du matin, rappel de la veille (lot J)
+    try:
+        from core.notifications import tourner
+        summary["notifications"] = await asyncio.to_thread(tourner)
+    except Exception as e:
+        summary["notifications"] = {"error": type(e).__name__}
     print(f"🔄 Réconciliation terminée : {summary}")
     return {"status": "success", "summary": summary}

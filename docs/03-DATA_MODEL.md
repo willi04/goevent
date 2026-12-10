@@ -35,6 +35,7 @@ définies dans `core/migrations.py` et exécutées au démarrage du backend.
 | `payout_requests` | `payment.py` | Demandes de retrait organisateur (solde et avance) |
 | `advance_agreements` | `advance.py` | Avance sur recettes ouverte à un organisateur (lot L) |
 | `email_verifications` | `email_verification.py` | Codes de confirmation d'adresse e-mail (lot V) |
+| `notifications_sent` | `notification_sent.py` | Notifications organisateur déjà envoyées (lot J) |
 | `job_leases` | `payment.py` | Bail des tâches planifiées (réconciliation) |
 | `refund_requests` | `refund.py` | Demandes de remboursement fan |
 | `promo_codes` | `promo.py` | Codes promotionnels créés par les organisateurs |
@@ -397,6 +398,13 @@ Une ligne par organisateur (`organizer_id` unique) : `rate_pct`, `cap_fcfa`,
 `AVANCE_TAUX_MAX` (50 %) et `AVANCE_PLAFOND_MAX` (1 000 000 FCFA) ;
 valeurs proposées `AVANCE_TAUX_DEFAUT` (30 %) et `AVANCE_PLAFOND_DEFAUT`
 (250 000 FCFA). Table neuve : `create_all` au démarrage.
+
+### `notifications_sent` (lot J)
+
+Une ligne par notification automatique, clé unique (`kind`, `ref`) réservée
+AVANT l'envoi : `versement` (ref = id du retrait), `resume` (organisateur:date),
+`resume_jour` (date : passage du matin terminé), `veille` (id de l'événement).
+`user_id`, `created_at`. Purgée après 120 jours. Table neuve : `create_all`.
 
 ### `email_verifications` (lot V)
 

@@ -129,6 +129,7 @@ PUT     /admin/organizers/{user_id}/advance                          admin
 GET     /admin/partners                                              equipe:commercial
 PUT     /admin/partners/{partner_id}                                 equipe:commercial
 GET     /admin/payouts                                               admin
+POST    /admin/payouts/{payout_id}/reject                            admin
 POST    /admin/payouts/{payout_id}/validate                          admin
 GET     /admin/pricing                                               admin
 PUT     /admin/pricing                                               admin

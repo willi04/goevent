@@ -449,6 +449,16 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
 - **Catégories** : liste fermée dans `core/event_categories.py` ; ajouter une
   catégorie = l'ajouter à `CATEGORIES` (et au formulaire organisateur).
 
+## Fin des ventes et invitations (lot K)
+
+- **Avant le push** (console Neon, production) :
+  `SET lock_timeout = '5s'; ALTER TABLE events ADD COLUMN IF NOT EXISTS sales_end_offset_min INTEGER;`
+- **Plafond des invitations** (variables Render) : `COURTOISIE_PCT` (10),
+  `COURTOISIE_MIN` (10). Contrôle :
+  `SELECT event_id, count(*) FROM tickets WHERE payment_method = 'courtoisie' AND payment_status = 'paye' GROUP BY 1 ORDER BY 2 DESC;`
+- **Journaux** : `comp_tickets_issued`, `comp_ticket_revoked`.
+- Texte légal (CTO) : CGU sur les billets de courtoisie.
+
 ## Notifications organisateur (lot J)
 
 - Aucune action au déploiement (table `notifications_sent` créée au démarrage).

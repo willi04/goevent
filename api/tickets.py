@@ -37,6 +37,17 @@ router = APIRouter()
 
 
 # ── LISTES FAN ──────────────────────────────────────────────────
+def _prix_paye(t: Ticket) -> float:
+    """Lot K : prix réellement payé (catégorie, promo déduite, frais de service exclus) : posé dans
+    cash_amount à la commande. Gratuit et invitation : 0. Avant : prix catalogue de l'événement
+    (/tickets/paid) et, pour un billet gratuit, prix de l'événement (cash_amount = 0 → repli)."""
+    if t.payment_method in ("gratuit", "courtoisie"):
+        return 0
+    if t.cash_amount is not None:
+        return t.cash_amount
+    return t.event.price if t.event else 0
+
+
 @router.get("/tickets/my")
 def my_tickets(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     tickets = (
@@ -58,7 +69,7 @@ def my_tickets(db: Session = Depends(get_db), current_user: User = Depends(get_c
         "event_title": t.event.title if t.event else "",
         "event_date": utc_iso(t.event.event_date) if t.event else None,
         "event_location": t.event.location if t.event else "",
-        "price": t.cash_amount if t.cash_amount else (t.event.price if t.event else 0),
+        "price": _prix_paye(t),
         "is_used": t.is_used,
         "used_at": t.used_at,
         "purchased_at": t.purchased_at,
@@ -143,7 +154,8 @@ def my_paid_tickets(db: Session = Depends(get_db), current_user: User = Depends(
         "event_title": t.event.title if t.event else "",
         "event_date": utc_iso(t.event.event_date) if t.event else None,
         "event_location": t.event.location if t.event else "",
-        "price": t.event.price if t.event else 0,
+        "price": _prix_paye(t),
+        "tier_name": t.tier_name,
         "is_used": t.is_used,
         "purchased_at": t.purchased_at,
     } for t in tickets]
@@ -204,8 +216,12 @@ def reserve_free_ticket(request: Request,
         # (Le rollback de la session libère les verrous event/promo.)
         raise HTTPException(400, "Ce billet est payant : réglez-le par Orange Money.")
 
-    if data.email and not current_user.email:
-        current_user.email = data.email
+    from core.email_verification import poser_si_absente
+    from core.email import envoyer_code_verification
+    code_email = poser_si_absente(db, current_user, data.email)   # en attente, jamais confirmée d'office
+    if code_email:
+        background_tasks.add_task(envoyer_code_verification, current_user.pending_email,
+                                  current_user.full_name, code_email)
 
     order_ref = f"FREE-{uuid.uuid4().hex[:8].upper()}"
     tickets = [Ticket(

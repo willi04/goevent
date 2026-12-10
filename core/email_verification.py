@@ -105,6 +105,18 @@ def verifier(db: Session, user: User, code: str) -> str | None:
     return ancienne if ancienne and normaliser(ancienne) != v.email else None
 
 
+def poser_si_absente(db: Session, user: User, adresse) -> str | None:
+    """Adresse saisie au paiement par un compte qui n'en a aucune : posée EN ATTENTE (jamais
+    confirmée d'office), code à envoyer après commit. Avant (corrigé au lot K) : le paiement
+    écrivait directement users.email, contournant la vérification du lot V. Adresse confirmée sur
+    un autre compte : ignorée."""
+    adresse = normaliser(adresse)
+    if not adresse or user.email or user.pending_email or confirmee_ailleurs(db, adresse, user.id):
+        return None
+    user.pending_email = adresse
+    return nouveau_code(db, user)
+
+
 def etat(user: User) -> dict:
     """Champs de profil : adresse confirmée, adresse en attente."""
     return {"email": user.email, "email_pending": user.pending_email,

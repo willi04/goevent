@@ -29,6 +29,8 @@ class EventCreate(BaseModel):
     total_seats: int = Field(..., ge=1, le=100000)
     cover_image_url: Optional[str] = None  # base64 ou URL — pas de max_length
     ticket_tiers: Optional[list] = []
+    # Lot K : fin des ventes, minutes par rapport au début (de 7 jours avant à 12 h après)
+    sales_end_offset_min: Optional[int] = Field(None, ge=-10080, le=720)
 
     @field_validator("event_date")
     @classmethod
@@ -156,6 +158,7 @@ class EventUpdate(BaseModel):
     price: Optional[float] = Field(None, ge=0, le=1000000)
     total_seats: Optional[int] = Field(None, ge=1, le=100000)
     cover_image_url: Optional[str] = None
+    sales_end_offset_min: Optional[int] = Field(None, ge=-10080, le=720)   # lot K ; 0 = au début
 
     @field_validator("event_date")
     @classmethod

@@ -595,6 +595,20 @@ Les textes, images et liens des pages publiques sont modifiables depuis
   Pas de validation des événements avant mise en ligne (décision CTO
   09/12) : la protection reste le versement 48 h après l'événement et la
   validation de chaque retrait.
+- **Lot K** :
+  - fin des ventes réglable (`events.sales_end_offset_min`, de 7 jours avant
+    à 12 h après le début ; `core/orders.fermeture_ventes`, `sales_close_at`) ;
+    formulaire de création et « Modifier l'événement » ; fiche « Ventes closes » ;
+  - invitations de courtoisie (`core/comps.py`) : `GET | POST
+    /organizer/events/{id}/comps`, `DELETE /organizer/comps/{id}` ; un billet
+    nominatif par invité, place décomptée, plafond
+    max(`COURTOISIE_MIN`, `COURTOISIE_PCT` % des places) ; « Invitation » au
+    scan ; exclues des finances et de l'audience ;
+  - `/promo-codes/validate` renvoie le prix exact par catégorie (`tiers`) ;
+  - « Mes billets » : prix réellement payé (`cash_amount`), 0 pour gratuit et
+    invitation ;
+  - adresse saisie au paiement : posée en attente avec code (avant : écrite
+    directement dans `users.email`, contournant le lot V).
 - **Notifications organisateur** (lot J, `core/notifications.py`, tournées
   par la réconciliation) : versement effectué (retrait ou avance passé
   `paye`, 3 derniers jours), résumé des ventes de la veille (dès 8 h à Bangui,

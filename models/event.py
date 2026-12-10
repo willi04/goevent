@@ -36,6 +36,9 @@ class Event(Base):
     # Ventes suspendues par l'organisateur (lot H2) : événement toujours visible, billets vendus
     # valables, aucune nouvelle vente. Lue par toutes les routes events → ALTER à la main AVANT le push.
     sales_paused       = Column(Boolean, nullable=False, default=False, server_default="false")
+    # Lot K : fin des ventes en minutes par rapport au début (NULL ou 0 = à l'heure de début ;
+    # -1440 = 24 h avant ; +180 = 3 h après, ventes à l'entrée). core/orders.fermeture_ventes.
+    sales_end_offset_min = Column(Integer, nullable=True)
     organizer_id    = Column(Integer, ForeignKey("users.id"))
 
     organizer_user = relationship("User", back_populates="events", foreign_keys=[organizer_id])

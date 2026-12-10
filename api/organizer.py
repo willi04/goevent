@@ -245,7 +245,7 @@ def request_cancellation(request: Request, event_id: int, data: CancelRequestCre
     db.commit()
 
     payes = db.query(Ticket.id).filter(Ticket.event_id == event.id, Ticket.payment_status == "paye",
-                                       Ticket.payment_method != "gratuit").count()
+                                       Ticket.payment_method.notin_(("gratuit", "courtoisie"))).count()
     log_security_event(db, "event_cancel_requested", request, current_user.id,
                        f"Demande {cancel_req.id} : événement {event.id}, {payes} billet(s) payé(s)")
     # Avant : un print() dans les logs Render, personne n'était prévenu.
@@ -378,6 +378,72 @@ def get_agents(db: Session = Depends(get_db), current_user: User = Depends(get_c
                        if a.agent_event_id in events_map and events_map[a.agent_event_id].event_date else None),
         "managed_by_goevent": _gere_par_goevent(a),   # invitations : réaffectation par GoEvent seulement
     } for a in agents]
+
+
+# ── BILLETS DE COURTOISIE (lot K) ───────────────────────────────
+class CompsIn(BaseModel):
+    names: list[str]
+    tier_name: str | None = None
+
+
+def _noms(names) -> list:
+    out = []
+    for n in names or []:
+        n = " ".join("".join(ch for ch in str(n) if ord(ch) >= 32).split())
+        if n:
+            if len(n) < 2 or len(n) > 80:
+                raise HTTPException(400, "Nom d'invité : 2 à 80 caractères (« %s »)." % n[:30])
+            out.append(n)
+    if not out or len(out) > 20:
+        raise HTTPException(400, "Indiquez de 1 à 20 invités (un nom par ligne).")
+    return out
+
+
+@router.get("/organizer/events/{event_id}/comps")
+def list_comps(event_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_organizer)):
+    from core import comps
+    ev = comps.evenement(db, event_id, current_user.id)
+    billets = (db.query(Ticket).filter(Ticket.event_id == ev.id, Ticket.payment_method == "courtoisie",
+                                       Ticket.user_id == current_user.id).order_by(Ticket.id.desc()).all())
+    return {"max": comps.plafond(ev), "issued": comps.emises(db, ev.id), "tickets": [comps.vue(t) for t in billets]}
+
+
+@router.post("/organizer/events/{event_id}/comps")
+@limiter.limit("30/hour", key_func=user_key)
+def create_comps(request: Request, event_id: int, data: CompsIn, db: Session = Depends(get_db),
+                 current_user: User = Depends(get_current_organizer)):
+    """Invitations de courtoisie : un billet par nom, place décomptée, plafond par événement."""
+    from core import comps
+    noms = _noms(data.names)
+    ev = comps.evenement(db, event_id, current_user.id, lock=True)
+    billets = comps.emettre(db, ev, current_user.id, noms, data.tier_name)
+    db.commit()
+    log_security_event(db, "comp_tickets_issued", request, current_user.id,
+                       "%d invitation(s) événement %d" % (len(billets), ev.id))
+    return {"tickets": [comps.vue(t) for t in billets], "issued": comps.emises(db, ev.id), "max": comps.plafond(ev)}
+
+
+@router.delete("/organizer/comps/{ticket_id}")
+@limiter.limit("60/hour", key_func=user_key)
+def revoke_comp(request: Request, ticket_id: int, db: Session = Depends(get_db),
+                current_user: User = Depends(get_current_organizer)):
+    """Retire une invitation non utilisée : billet annulé (QR refusé au scanner), place libérée."""
+    from utils.locks import lock_event_for_release
+    t = (db.query(Ticket).filter(Ticket.id == ticket_id, Ticket.user_id == current_user.id,
+                                 Ticket.payment_method == "courtoisie").with_for_update().first())
+    if not t:
+        raise HTTPException(404, "Invitation introuvable")
+    if t.payment_status != "paye":
+        raise HTTPException(409, "Invitation déjà retirée.")
+    if t.is_used:
+        raise HTTPException(409, "Invitation déjà utilisée à l'entrée : impossible de la retirer.")
+    ev = lock_event_for_release(db, t.event_id)
+    t.payment_status = "annule"
+    if ev and (ev.seats_sold or 0) > 0:
+        ev.seats_sold -= 1
+    db.commit()
+    log_security_event(db, "comp_ticket_revoked", request, current_user.id, "Invitation %d retirée" % t.id)
+    return {"ok": True}
 
 
 class AgentReassign(BaseModel):

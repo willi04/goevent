@@ -410,6 +410,23 @@ def validate_promo_code(
     discount = compute_discount(promo, prix_base)
     new_price = int(max(0, prix_base - discount))
 
+    # Lot K : même calcul que le paiement (compute_discount) pour CHAQUE catégorie couverte
+    from utils.promo import _assert_promo_applicable
+    par_tier = []
+    tiers_list = event.ticket_tiers if isinstance(event.ticket_tiers, list) else []
+    for t in tiers_list:
+        if not isinstance(t, dict) or not t.get("name"):
+            continue
+        try:
+            _assert_promo_applicable(promo, event.id, t["name"])
+            p = float(t.get("price", event.price) or 0)
+        except (HTTPException, TypeError, ValueError):
+            par_tier.append({"name": t["name"], "applicable": False})
+            continue
+        d = compute_discount(promo, p)
+        par_tier.append({"name": t["name"], "applicable": True, "original_price": int(p),
+                         "discount_fcfa": d, "new_price": int(max(0, p - d))})
+
     return PromoValidateOut(
         valid=True,
         code=promo.code,
@@ -417,4 +434,5 @@ def validate_promo_code(
         discount_fcfa=discount,
         original_price=int(prix_base),
         new_price=new_price,
+        tiers=par_tier,
     )

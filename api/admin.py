@@ -527,8 +527,9 @@ def approve_cancellation(request_id: int, request: Request, background_tasks: Ba
         Ticket.event_id == event.id,
         Ticket.payment_status.in_(("paye", "paye_cash", "reservation_cash", "en_attente_om")),
     ).order_by(Ticket.id).with_for_update().all()
-    gratuits = [t for t in tickets if t.payment_status == "paye" and t.payment_method == "gratuit"]
-    payes_om = [t for t in tickets if t.payment_status == "paye" and t.payment_method != "gratuit"]
+    # Gratuits et invitations de courtoisie (lot K) : rien n'a été payé, rien à rembourser
+    gratuits = [t for t in tickets if t.payment_status == "paye" and t.payment_method in ("gratuit", "courtoisie")]
+    payes_om = [t for t in tickets if t.payment_status == "paye" and t.payment_method not in ("gratuit", "courtoisie")]
     payes_cash = [t for t in tickets if t.payment_status == "paye_cash"]
     reservations_cash = [t for t in tickets if t.payment_status == "reservation_cash"]
     en_cours = sum(1 for t in tickets if t.payment_status == "en_attente_om")

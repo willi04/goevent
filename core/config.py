@@ -63,6 +63,11 @@ class Settings(BaseSettings):
     # ── OFFRE FONDATEURS (lot D) ────────────────────────────────
     # Nombre maximal d'organisateurs fondateurs (0 % de commission sur un événement).
     FONDATEURS_MAX: int = 5
+    # Lot K : billets de courtoisie (invitations de l'organisateur) par événement : au plus
+    # max(COURTOISIE_MIN, COURTOISIE_PCT % des places). Sans plafond, un organisateur pourrait
+    # vendre ses places hors GoEvent (en espèces) sous forme d'« invitations ».
+    COURTOISIE_PCT: int = 10
+    COURTOISIE_MIN: int = 10
 
     # ── AVANCE SUR RECETTES (lot L) ─────────────────────────────
     # Valeurs proposées à l'admin quand il ouvre l'avance à un organisateur (taux et plafond

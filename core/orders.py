@@ -7,7 +7,7 @@ par billet (remboursements et recettes restent calculés billet par billet).
 Montant : chaque billet = int(prix + frais) ; total = N × ce montant
 → le montant affiché au fan = montant envoyé à NGSER = somme des Payment.
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import func
@@ -32,10 +32,29 @@ def assert_can_buy(user) -> None:
         raise HTTPException(403, NOT_A_BUYER)
 
 
+# Billets sans paiement : gratuits (événement gratuit, promo -100 %) et de courtoisie (lot K,
+# invitations émises par l'organisateur). Ni commission, ni cagnotte, ni remboursement.
+SANS_PAIEMENT = ("gratuit", "courtoisie")
+COURTOISIE = "courtoisie"
+
+FIN_VENTES_MIN, FIN_VENTES_MAX = -7 * 24 * 60, 12 * 60   # de 7 jours avant à 12 h après le début
+
+
+def fermeture_ventes(event: Event):
+    """Lot K : heure de fermeture de la billetterie (UTC naïf). Par défaut l'heure de début ;
+    l'organisateur peut l'avancer (ex. la veille) ou la reporter jusqu'à 12 h après (vente à l'entrée)."""
+    if event.event_date is None:
+        return None
+    off = getattr(event, "sales_end_offset_min", None) or 0
+    off = max(FIN_VENTES_MIN, min(FIN_VENTES_MAX, int(off)))
+    return event.event_date + timedelta(minutes=off)
+
+
 def assert_not_started(event: Event) -> None:
-    """Billetterie fermée dès l'heure de début (même règle que la fiche événement)."""
-    if event.event_date is None or event.event_date <= datetime.utcnow():
-        raise HTTPException(400, "Cet événement a déjà commencé : la billetterie est fermée.")
+    """Billetterie fermée à l'heure de fermeture des ventes (même règle que la fiche événement)."""
+    fin = fermeture_ventes(event)
+    if fin is None or fin <= datetime.utcnow():
+        raise HTTPException(400, "La billetterie de cet événement est fermée.")
 
 
 def assert_capacity(event: Event, quantity: int) -> None:

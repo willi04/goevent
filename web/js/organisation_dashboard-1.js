@@ -384,6 +384,20 @@
      }
  }
 
+ // ── FIN DES VENTES (lot K) : minutes par rapport au début (core/orders.fermeture_ventes) ──
+ const FIN_VENTES = [[-1440, "La veille (24 h avant le début)"], [-180, "3 h avant le début"],
+   [0, "À l'heure de début (par défaut)"], [60, "1 h après le début (vente à l'entrée)"],
+   [180, "3 h après le début"], [360, "6 h après le début"], [720, "12 h après le début"]];
+ function optionsFinVentes(courant) {
+   const c = Number(courant) || 0;
+   const liste = FIN_VENTES.some(([v]) => v === c) ? FIN_VENTES : FIN_VENTES.concat([[c, (c > 0 ? "+" : "") + c + " min"]]);
+   return liste.map(([v, l]) => `<option value="${v}"${v === c ? " selected" : ""}>${_btEscapeHtml(l)}</option>`).join("");
+ }
+ document.addEventListener("DOMContentLoaded", () => {
+   const s = document.getElementById("ev-sales-end");
+   if (s) s.innerHTML = optionsFinVentes(0);
+ });
+
  // ── SCANNER (lot I) ─────────────────────────────────────────
  // Contrôlable : pas annulé, pas un exemple, jusqu'à 12 h après le début (core/scan_events.py).
  const SCAN_FENETRE_MS = 12 * 3600 * 1000;
@@ -687,6 +701,7 @@
        price: basePrice,
        ticket_tiers: categories,
        description: descInput ? descInput.value.trim() : "",
+       sales_end_offset_min: parseInt((document.getElementById("ev-sales-end") || {}).value || "0", 10) || 0,
      };
 
      // 4. Envoi au serveur Python
@@ -974,6 +989,7 @@
      const blocMontants = `
          <div class="bg-gray-50 rounded-2xl p-4 border border-gray-100 mb-4 space-y-2 text-left">
            ${ligne("Billets payés", (f.tickets_paid || 0).toLocaleString("fr-FR") + (f.tickets_free ? " (+ " + f.tickets_free + " gratuit" + (f.tickets_free > 1 ? "s" : "") + ")" : ""))}
+           ${f.tickets_comp ? ligne("Invitations offertes", String(f.tickets_comp)) : ""}
            ${ligne("Ventes (prix des billets)", fcfa(f.gross_fcfa))}
            ${ligne("Commission GoEvent (" + taux + " %)", "- " + fcfa(f.organizer_fee_fcfa), "text-red-500")}
            <div class="w-full h-px bg-gray-200"></div>
@@ -1017,6 +1033,13 @@
            <span class="material-symbols-outlined text-[20px]">qr_code_scanner</span>
            Ouvrir le scanner
          </a>` : "";
+
+     // Lot K : invitations de courtoisie (billets offerts, plafonnés)
+     const blocInvitations = evenementControlable(eventData) && eventData?.is_active !== false && eventData?.visibility !== "private" ? `
+         <button data-on-click="ouvrirInvitations(${Number(eventId) || 0})" class="w-full py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 bg-gray-100 text-gray-800 hover:bg-gray-200 active:scale-95 border border-gray-200 mb-3">
+           <span class="material-symbols-outlined text-[20px]">confirmation_number</span>
+           Invitations (billets offerts)
+         </button>` : "";
 
      const peutAnnuler = !eventTermine && (!statutAnnulation || statutAnnulation === "rejete");
      let blocAnnulation;
@@ -1082,6 +1105,7 @@
          </button>` : ""}
          ${blocScanner}
          ${blocVentes}
+         ${blocInvitations}
          <button data-on-click="ouvrirPartageEvenement(${Number(eventId) || 0})" class="w-full py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 bg-blue-50 text-blue-700 hover:bg-blue-100 active:scale-95 border border-blue-100 mb-3">
            <span class="material-symbols-outlined text-[20px]">share</span>
            Partager l'événement
@@ -2664,6 +2688,7 @@ async function ouvrirEditionEvenement(eventId) {
       ${lab("Catégorie")}<select id="ed-category" class="${champ}">${cats.map((c) => `<option value="${esc(c)}" ${c === e.category ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
       ${lab("Date et heure")}<input id="ed-date" type="datetime-local" class="${champ}" value="${toLocalInput(e.event_date)}" ${fige ? "disabled" : ""}>
       ${lab("Lieu")}<input id="ed-location" maxlength="100" class="${champ}" value="${esc(e.location || "")}" ${fige ? "disabled" : ""}>
+      ${lab("Fin des ventes en ligne")}<select id="ed-sales-end" class="${champ}">${optionsFinVentes(e.sales_end_offset_min)}</select>
       ${lab("Places au total")}<input id="ed-seats" type="number" min="${Number(e.seats_sold) || 1}" class="${champ}" value="${Number(e.total_seats) || ""}">
       <p class="text-[11px] text-gray-400 mt-1">${Number(e.seats_sold) || 0} déjà vendue(s) ou réservée(s).</p>
       ${lab("Description")}<textarea id="ed-desc" rows="4" maxlength="5000" class="${champ}">${esc((e.description || "").replace(/<[^>]*>/g, ""))}</textarea>
@@ -2698,6 +2723,8 @@ async function soumettreEdition(eventId) {
   if (!v("ed-date").disabled && v("ed-date").value && v("ed-date").value !== toLocalInput(e.event_date)) body.event_date = new Date(v("ed-date").value).toISOString();
   if (!v("ed-location").disabled && loc !== (e.location || "")) body.location = loc;
   if (seats && seats !== e.total_seats) body.total_seats = seats;
+  const fin = parseInt(v("ed-sales-end").value, 10) || 0;
+  if (fin !== (Number(e.sales_end_offset_min) || 0)) body.sales_end_offset_min = fin;
   if (desc !== (e.description || "").replace(/<[^>]*>/g, "")) body.description = desc;
   if (_editCover) body.cover_image_url = _editCover;
   if (!Object.keys(body).length) { v("ed-err").textContent = "Aucune modification."; return; }
@@ -2776,6 +2803,73 @@ async function confirmerAvance(eventId) {
   }
 }
 
+// ── INVITATIONS DE COURTOISIE (lot K) : GET/POST /organizer/events/{id}/comps, DELETE /organizer/comps/{id}
+async function ouvrirInvitations(eventId) {
+  const ev = window.lastOrganizerStats?.events?.find((e) => e.id === eventId) || {};
+  let d;
+  try { d = await btApi.get("/organizer/events/" + eventId + "/comps"); }
+  catch (e) { btToast(e.message || "Erreur", "error"); return; }
+  document.querySelectorAll(".bt-inv-modal").forEach((m) => m.remove());
+  const esc = _btEscapeHtml;
+  const tiers = Array.isArray(ev.ticket_tiers) ? ev.ticket_tiers.filter((t) => t && t.name) : [];
+  const actives = d.tickets.filter((t) => t.status === "paye");
+  const lignes = d.tickets.map((t) => `
+      <div class="flex items-center justify-between gap-2 py-2 border-b border-gray-100">
+        <div class="min-w-0">
+          <p class="text-sm font-bold text-gray-900 truncate ${t.status !== "paye" ? "line-through text-gray-400" : ""}">${esc(t.holder || "Invité")}</p>
+          <p class="text-[11px] text-gray-500">${t.tier_name ? esc(t.tier_name) + " · " : ""}${t.status !== "paye" ? "retirée" : t.is_used ? "entrée faite" : "valable"}</p>
+        </div>
+        ${t.status === "paye" ? `<div class="flex gap-1 shrink-0">
+          <button data-on-click="partagerInvitation(${Number(t.id)})" title="Envoyer" class="p-2 rounded-lg text-primary hover:bg-primary/10"><span class="material-symbols-outlined text-[18px]">share</span></button>
+          ${t.is_used ? "" : `<button data-on-click="retirerInvitation(${Number(t.id)}, ${Number(eventId)})" title="Retirer" class="p-2 rounded-lg text-red-500 hover:bg-red-50"><span class="material-symbols-outlined text-[18px]">delete</span></button>`}
+        </div>` : ""}
+      </div>`).join("");
+  window._invitations = Object.fromEntries(d.tickets.map((t) => [t.id, t]));
+  const modal = document.createElement("div");
+  modal.className = "bt-inv-modal fixed inset-0 bg-black/50 backdrop-blur-sm z-[70] flex items-center justify-center p-4";
+  modal.innerHTML = `
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 max-h-[90vh] overflow-y-auto relative shadow-2xl text-left">
+      <button data-on-click="closeClosest(this, '.fixed')" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600">
+        <span class="material-symbols-outlined">close</span>
+      </button>
+      <h3 class="text-xl font-black font-headline text-gray-900 mb-1">Invitations</h3>
+      <p class="text-sm text-gray-500 mb-4">${esc(ev.title || "")} · ${actives.length} / ${Number(d.max) || 0} au plus. Chaque invitation est un billet nominatif qui prend une place ; ni commission ni paiement.</p>
+      <label class="block text-[11px] font-black uppercase text-gray-500 tracking-widest mb-1">Invités (un nom par ligne, 20 au plus)</label>
+      <textarea id="inv-noms" rows="4" class="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold" placeholder="Radio Ndeke Luka&#10;Artiste invité"></textarea>
+      ${tiers.length ? `<label class="block text-[11px] font-black uppercase text-gray-500 tracking-widest mb-1 mt-3">Catégorie</label>
+      <select id="inv-tier" class="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold">${tiers.map((t) => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join("")}</select>` : ""}
+      <button id="inv-create" data-on-click="creerInvitations(${Number(eventId)})" class="w-full py-3.5 rounded-xl font-bold bg-primary text-white active:scale-95 shadow-md mt-3">Créer les invitations</button>
+      <div class="mt-5">${lignes || '<p class="text-sm text-gray-400 text-center py-4">Aucune invitation.</p>'}</div>
+    </div>`;
+  document.body.appendChild(modal);
+}
+async function creerInvitations(eventId) {
+  const noms = (document.getElementById("inv-noms").value || "").split("\n").map((s) => s.trim()).filter(Boolean);
+  if (!noms.length) { btToast("Indiquez au moins un nom.", "error"); return; }
+  const tier = document.getElementById("inv-tier");
+  const btn = document.getElementById("inv-create");
+  btn.disabled = true;
+  try {
+    const r = await btApi.post("/organizer/events/" + eventId + "/comps", { names: noms, tier_name: tier ? tier.value : null });
+    btToast(r.tickets.length + " invitation(s) créée(s). Envoyez le lien à chaque invité.", "success");
+    ouvrirInvitations(eventId);
+    loadOrganizerStats().catch(() => {});
+  } catch (e) { btToast(e.message || "Erreur", "error"); btn.disabled = false; }
+}
+async function partagerInvitation(id) {
+  const t = (window._invitations || {})[id];
+  if (!t || !t.link) return;
+  const texte = "Votre invitation GoEvent" + (t.holder ? " (" + t.holder + ")" : "") + " : " + t.link;
+  if (navigator.share) { try { await navigator.share({ text: texte }); return; } catch (e) { /* annulé */ } }
+  try { await navigator.clipboard.writeText(t.link); btToast("Lien copié.", "success"); }
+  catch (e) { window.open("https://wa.me/?text=" + encodeURIComponent(texte), "_blank", "noopener"); }
+}
+async function retirerInvitation(id, eventId) {
+  if (!confirm("Retirer cette invitation ? Le billet sera refusé à l'entrée et la place libérée.")) return;
+  try { await btApi.delete("/organizer/comps/" + id); btToast("Invitation retirée.", "success"); ouvrirInvitations(eventId); loadOrganizerStats().catch(() => {}); }
+  catch (e) { btToast(e.message || "Erreur", "error"); }
+}
+
 function ouvrirModalAnnulationCtx() {
   const g = window._orgGestion;
   if (g) ouvrirModalAnnulation(g.eventId, g.eventTitle);
@@ -2792,6 +2886,8 @@ window.BT_ACTIONS_LAZY = Object.assign(window.BT_ACTIONS_LAZY || {}, {
   soumettreEdition: () => soumettreEdition, basculerVentes: () => basculerVentes,
   ouvrirModalAvance: () => ouvrirModalAvance, confirmerAvance: () => confirmerAvance,
   ouvrirReaffectation: () => ouvrirReaffectation, confirmerReaffectation: () => confirmerReaffectation,
+  ouvrirInvitations: () => ouvrirInvitations, creerInvitations: () => creerInvitations,
+  partagerInvitation: () => partagerInvitation, retirerInvitation: () => retirerInvitation,
   closeShareModal: () => closeShareModal, confirmerPaiement: () => confirmerPaiement,
   copyPromoLinkById: () => copyPromoLinkById, copyShareLink: () => copyShareLink,
   debounceReloadAudience: () => debounceReloadAudience, deleteAgent: () => deleteAgent,

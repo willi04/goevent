@@ -41,7 +41,7 @@ def cagnotte_retirable(db: Session, event_id: int) -> float:
     ).filter(
         Ticket.event_id == event_id,
         Payment.status == "completed",
-        or_(Ticket.payment_method.is_(None), Ticket.payment_method.notin_(("cash", "gratuit"))),
+        or_(Ticket.payment_method.is_(None), Ticket.payment_method.notin_(("cash", "gratuit", "courtoisie"))),
     ).scalar() or 0.0
 
 
@@ -55,7 +55,7 @@ def cagnottes_retirables(db: Session, event_ids) -> dict:
     ).filter(
         Ticket.event_id.in_(ids),
         Payment.status == "completed",
-        or_(Ticket.payment_method.is_(None), Ticket.payment_method.notin_(("cash", "gratuit"))),
+        or_(Ticket.payment_method.is_(None), Ticket.payment_method.notin_(("cash", "gratuit", "courtoisie"))),
     ).group_by(Ticket.event_id).all()
     out = {i: 0.0 for i in ids}
     out.update({eid: float(total or 0) for eid, total in rows})
@@ -134,15 +134,15 @@ def finances(db: Session, events, annules=frozenset()) -> dict:
         Ticket.event_id, func.sum(Payment.base_price), func.sum(Payment.organizer_amount), func.count(Payment.id),
     ).join(Ticket, Payment.ticket_id == Ticket.id).filter(
         Ticket.event_id.in_(ids), Payment.status == "completed",
-        or_(Ticket.payment_method.is_(None), Ticket.payment_method.notin_(("cash", "gratuit"))),
+        or_(Ticket.payment_method.is_(None), Ticket.payment_method.notin_(("cash", "gratuit", "courtoisie"))),
     ).group_by(Ticket.event_id).all()}
     billets = {}
     for eid, st, meth, n in db.query(Ticket.event_id, Ticket.payment_status, Ticket.payment_method,
                                      func.count(Ticket.id)).filter(Ticket.event_id.in_(ids)).group_by(
             Ticket.event_id, Ticket.payment_status, Ticket.payment_method).all():
-        b = billets.setdefault(eid, {"payants": 0, "gratuits": 0, "en_paiement": 0})
+        b = billets.setdefault(eid, {"payants": 0, "gratuits": 0, "courtoisie": 0, "en_paiement": 0})
         if st in ("paye", "paye_cash"):
-            b["gratuits" if meth == "gratuit" else "payants"] += n
+            b["gratuits" if meth == "gratuit" else "courtoisie" if meth == "courtoisie" else "payants"] += n
         elif st == "en_attente_om":
             b["en_paiement"] += n
     retraits = {}
@@ -183,6 +183,7 @@ def finances(db: Session, events, annules=frozenset()) -> dict:
             "tickets_paid": billets.get(e.id, {}).get("payants", 0),
             "tickets_paid_online": n_pay,                # payés en ligne (base de l'avance, lot L)
             "tickets_free": billets.get(e.id, {}).get("gratuits", 0),
+            "tickets_comp": billets.get(e.id, {}).get("courtoisie", 0),   # invitations (lot K)
             "tickets_pending": billets.get(e.id, {}).get("en_paiement", 0),
         }
     return out

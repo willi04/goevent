@@ -4,7 +4,7 @@ import json
 import math
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from fastapi import Header
@@ -36,6 +36,7 @@ router = APIRouter()
 async def initiate_ngser_payment(
     request: Request,
     data: PaymentConfirm,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -107,8 +108,12 @@ async def initiate_ngser_payment(
     tes_benefices = frais_acheteur + frais_organisateur
     total_commande = montant_billet * qty
 
-    if data.email and not current_user.email:
-        current_user.email = data.email
+    from core.email_verification import poser_si_absente
+    from core.email import envoyer_code_verification
+    code_email = poser_si_absente(db, current_user, data.email)   # en attente, jamais confirmée d'office
+    if code_email:
+        background_tasks.add_task(envoyer_code_verification, current_user.pending_email,
+                                  current_user.full_name, code_email)
 
     order_id = f"EVT{event.id}-{uuid.uuid4().hex[:10].upper()}"
 

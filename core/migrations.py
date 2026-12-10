@@ -300,6 +300,11 @@ MIGRATIONS = [
         "events.sales_paused (ventes suspendues)",
         "ALTER TABLE events ADD COLUMN IF NOT EXISTS sales_paused BOOLEAN NOT NULL DEFAULT false",
     ),
+    # Lot K : fin des ventes réglable (events lue partout → ALTER à la main sur Neon AVANT le push)
+    (
+        "events.sales_end_offset_min (fin des ventes)",
+        "ALTER TABLE events ADD COLUMN IF NOT EXISTS sales_end_offset_min INTEGER",
+    ),
     # Lot V : vérification des adresses e-mail (table users lue partout → ALTER à la main sur Neon
     # AVANT le push ; ici : filet idempotent)
     (

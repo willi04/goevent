@@ -17,6 +17,12 @@ def utc_iso(dt):
     return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).isoformat()
 
 
+def _fermeture_iso(e):
+    """Lot K : heure de fermeture des ventes (core/orders.fermeture_ventes), ISO UTC."""
+    from core.orders import fermeture_ventes
+    return utc_iso(fermeture_ventes(e))
+
+
 def _event_dict(e, include_organizer=True, is_boosted=False):
     """
     Sérialise un Event en dict.
@@ -57,6 +63,8 @@ def _event_dict(e, include_organizer=True, is_boosted=False):
         "is_active": e.is_active,
         "is_demo": bool(getattr(e, "is_demo", False)),
         "sales_paused": bool(getattr(e, "sales_paused", False)),
+        "sales_end_offset_min": int(getattr(e, "sales_end_offset_min", None) or 0),   # lot K
+        "sales_close_at": _fermeture_iso(e),
         "organizer": organizer_name,
         "organizer_role": organizer_role,
         "organizer_id": e.organizer_id,

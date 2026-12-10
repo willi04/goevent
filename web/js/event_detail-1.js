@@ -146,14 +146,14 @@
 
      // --- LOGIQUE POUR ÉVÉNEMENT TERMINÉ ---
      const btnReserve = document.getElementById("btn-reserve");
-     const isPast = new Date(currentEvent.event_date) < new Date();
+     const isPast = edVentesCloses();
 
      if (isPast && btnReserve) {
        // On transforme le bouton en badge vert TERMINE
        btnReserve.disabled = true;
        btnReserve.onclick = null; // On enlève l'action de clic
        btnReserve.className = "w-full py-4 md:py-5 rounded-2xl bg-primary text-white font-black text-center flex items-center justify-center gap-2 shadow-lg cursor-not-allowed";
-       btnReserve.innerHTML = `<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1">history</span> TERMINE`;
+       btnReserve.innerHTML = `<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1">history</span> ${edLibelleClos(true)}`;
      }
 
      
@@ -365,7 +365,20 @@
      renderTiers();
  }
 
- function computeDiscountedPrice(tierPrice) {
+ // Lot K : billetterie fermée à sales_close_at (fin des ventes réglable), pas forcément au début
+ function edVentesCloses() {
+   if (!currentEvent) return false;
+   const fin = currentEvent.sales_close_at || currentEvent.event_date;
+   return !!fin && new Date(fin) <= new Date();
+ }
+ // Libellé : « Terminé » si l'événement a commencé, sinon « Ventes closes » (fermées en avance)
+ function edLibelleClos(maj) {
+   const commence = currentEvent && currentEvent.event_date && new Date(currentEvent.event_date) <= new Date();
+   const l = commence ? "Terminé" : "Ventes closes";
+   return maj ? l.toUpperCase() : l;
+ }
+
+ function computeDiscountedPrice(tierPrice, tierName) {
      if (!appliedPromo) return tierPrice;
      let discount = 0;
      // appliedPromo vient de /validate : on récupère discount_fcfa basé sur le prix de validation.
@@ -375,7 +388,12 @@
      // → on relit le code via les champs déjà validés
      const codeStr = appliedPromo.code;
      // Heuristique : si le validate a renvoyé un new_price pour un autre tier, on recalcule.
-     // Pour éviter un appel /validate par tier, on déduit le ratio sur le tier validé :
+     // Lot K : prix exact par catégorie renvoyé par /validate (même calcul que le paiement)
+     if (Array.isArray(appliedPromo.tiers) && appliedPromo.tiers.length && tierName) {
+         const t = appliedPromo.tiers.find((x) => x.name === tierName);
+         if (t) return t.applicable ? t.new_price : tierPrice;
+     }
+     // Repli (événement sans catégorie) : ratio sur le prix validé
      if (appliedPromo.original_price && appliedPromo.original_price > 0) {
          const ratio = appliedPromo.discount_fcfa / appliedPromo.original_price;
          discount = Math.round(tierPrice * ratio);
@@ -390,7 +408,7 @@ function renderTiers() {
        if (!container) return;
 
        // Détection si l'événement est passé
-       const isPast = currentEvent && new Date(currentEvent.event_date) < new Date();
+       const isPast = edVentesCloses();
 
        // --- 1. CAS : ÉVÉNEMENT TERMINÉ ---
        if (isPast) {
@@ -407,7 +425,7 @@ function renderTiers() {
                        </div>
                        <div class="flex-1">
                            <p class="font-headline font-extrabold text-base text-gray-500">${_btEscapeHtml(tier.name)}</p>
-                           <p class="text-[10px] text-gray-400 font-bold uppercase tracking-wider">ÉVÉNEMENT TERMINÉ</p>
+                           <p class="text-[10px] text-gray-400 font-bold uppercase tracking-wider">${edLibelleClos(true)}</p>
                        </div>
                        <p class="font-headline font-extrabold text-base text-gray-500">${tier.price === 0 ? "Gratuit" : tier.price.toLocaleString("fr-FR") + " FCFA"}</p>
                    </div>
@@ -422,7 +440,7 @@ function renderTiers() {
                btn.disabled = true;
                btn.onclick = null;
                btn.className = "w-full py-4 md:py-5 rounded-2xl bg-primary text-white font-black text-center flex items-center justify-center gap-2 shadow-lg cursor-not-allowed transition-all";
-               btn.innerHTML = `<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1">history</span> TERMINE`;
+               btn.innerHTML = `<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1">history</span> ${edLibelleClos(true)}`;
            }
            return; // On s'arrête ici
        }
@@ -465,7 +483,7 @@ function renderTiers() {
            const classesTextePrix = "text-primary";
 
            // Chantier 19.A : prix réduit éventuel
-           const discounted = computeDiscountedPrice(tier.price);
+           const discounted = computeDiscountedPrice(tier.price, tier.name);
            const hasDiscount = appliedPromo && discounted < tier.price;
            const fmtPrice = (n) => n === 0 ? "Gratuit" : edN(n) + " FCFA";
            const priceBlock = hasDiscount
@@ -506,14 +524,14 @@ function renderTiers() {
  function maxQty() {
    if (!currentEvent || !availableTiers.length) return 1;
    const t = selectedTierIndex !== null ? availableTiers[selectedTierIndex] : availableTiers[0];
-   const free = computeDiscountedPrice(Number(t.price) || 0) === 0;
+   const free = computeDiscountedPrice(Number(t.price) || 0, t.name) === 0;
    const left = typeof currentEvent.seats_available === "number" ? currentEvent.seats_available : 99;
    return Math.max(1, Math.min(free ? 3 : 5, left));
  }
  function renderQty() {
    const wrap = document.getElementById("qty-wrap");
    if (!wrap || !currentEvent) return;
-   const isPast = new Date(currentEvent.event_date) < new Date();
+   const isPast = edVentesCloses();
    const m = maxQty();
    if (qty > m) qty = m;
    wrap.classList.toggle("hidden", isPast || !availableTiers.length || m < 2 || !edIsBuyer());
@@ -566,7 +584,7 @@ function renderTiers() {
    // Billet sélectionné
    else {
      const selectedTier = availableTiers[selectedTierIndex];
-     const finalPrice = computeDiscountedPrice(selectedTier.price);  // Chantier 19.A
+     const finalPrice = computeDiscountedPrice(selectedTier.price, selectedTier.name);  // Chantier 19.A
      btn.disabled = false;
      btn.className =
        "w-full py-4 md:py-5 rounded-2xl bg-primary text-white font-bold text-sm transition-all hover:bg-primary-container shadow-lg shadow-primary/20 active:scale-95";
@@ -689,7 +707,7 @@ function renderTiers() {
        edBangui(e.event_date, { hour: "2-digit", minute: "2-digit" }).replace(":", "h"));
      if (e.location) c.push(e.location);
      chips.innerHTML = c.map(function (t) { return '<span class="bg-white/15 backdrop-blur px-3 py-1 rounded-full">' + _btEscapeHtml(t) + "</span>"; }).join("") +
-       (isPast ? '<span class="bg-gray-900/80 px-3 py-1 rounded-full">Terminé</span>'
+       (isPast ? '<span class="bg-gray-900/80 px-3 py-1 rounded-full">' + edLibelleClos() + "</span>"
          : '<span class="bg-secondary-container text-black px-3 py-1 rounded-full">' + (minPrice > 0 ? "dès " + edPrice(minPrice) : "Gratuit") + "</span>") +
        (e.is_demo ? '<span class="bg-amber-100 text-amber-800 px-3 py-1 rounded-full font-black">Exemple</span>' : "");
    }
@@ -708,7 +726,7 @@ function renderTiers() {
    var lab = document.getElementById("buy-bar-label"), pr = document.getElementById("buy-bar-price");
    if (bar) {
      bar.classList.remove("hidden");
-     if (isPast) { lab.textContent = "Événement terminé"; pr.textContent = edBangui(e.event_date, { day: "numeric", month: "long" }); bb.disabled = true; bb.textContent = "Terminé"; }
+     if (isPast) { lab.textContent = edLibelleClos() === "Terminé" ? "Événement terminé" : "Billetterie"; pr.textContent = edBangui(e.event_date, { day: "numeric", month: "long" }); bb.disabled = true; bb.textContent = edLibelleClos(); }
      else if (!availableTiers.length) {
        var etat = e.is_demo ? "Exemple" : e.is_active === false ? "Fermée" : e.sales_paused ? "Suspendue" : "Complet";
        lab.textContent = "Billetterie"; pr.textContent = etat; bb.disabled = true; bb.textContent = etat;

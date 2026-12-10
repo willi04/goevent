@@ -81,7 +81,7 @@ def resumes(db: Session, now: datetime) -> int:
     fin = debut + timedelta(days=1)
     vendus = (db.query(Event.organizer_id, Event.id, Event.title, Event.total_seats, Event.seats_sold,
                        func.count(Ticket.id).filter(or_(Ticket.payment_method.is_(None),
-                                                        Ticket.payment_method != "gratuit")),
+                                                        Ticket.payment_method.notin_(("gratuit", "courtoisie")))),
                        func.count(Ticket.id).filter(Ticket.payment_method == "gratuit"))
               .join(Ticket, Ticket.event_id == Event.id)
               .filter(Ticket.purchased_at >= debut, Ticket.purchased_at < fin,

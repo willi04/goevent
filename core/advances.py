@@ -87,7 +87,7 @@ def evenements_reussis(db: Session, organizer_id: int, now: datetime) -> set:
         Event.event_date < now,
         Event.is_demo.isnot(True),
         Ticket.payment_status.in_(("paye", "paye_cash")),
-        or_(Ticket.payment_method.is_(None), Ticket.payment_method != "gratuit"),
+        or_(Ticket.payment_method.is_(None), Ticket.payment_method.notin_(("gratuit", "courtoisie"))),
         Event.id.notin_(annules),
     ).distinct().all()
     return {r[0] for r in rows}
@@ -97,7 +97,7 @@ def _billets_en_ligne(db: Session, event_id: int) -> int:
     return db.query(func.count(Payment.id)).join(Ticket, Payment.ticket_id == Ticket.id).filter(
         Ticket.event_id == event_id,
         Payment.status == "completed",
-        or_(Ticket.payment_method.is_(None), Ticket.payment_method.notin_(("cash", "gratuit"))),
+        or_(Ticket.payment_method.is_(None), Ticket.payment_method.notin_(("cash", "gratuit", "courtoisie"))),
     ).scalar() or 0
 
 

@@ -156,6 +156,9 @@ Colonnes essentielles :
   `EXEMPLES_MASQUES_A` (défaut 6, variable Render) vrais événements publics
   à venir (`core/event_query.exemples_masques`, cache 60 s). Jamais posé par
   l'API : script `scripts/2026-12-09_lot_c_exemples.sql`.
+- `sales_end_offset_min` (lot K) : fin des ventes en minutes par rapport au
+  début (NULL ou 0 = à l'heure de début ; de -10080, 7 jours avant, à +720,
+  12 h après). `core/orders.fermeture_ventes` ; exposé `sales_close_at`.
 - `sales_paused` (lot H2) : ventes suspendues par l'organisateur
   (`PATCH /events/{id}/sales`). Événement toujours visible et listé,
   billets vendus valables, paiements déjà en cours menés à terme ; aucune
@@ -203,7 +206,10 @@ Colonnes essentielles :
 - `payment_status` : voir cycle de vie ci-dessous.
 - `payment_ref` : référence de la transaction (`EVT-...` pour un paiement
   NGSER, `FREE-XXXXXXXX` pour un événement gratuit, vide pour du cash).
-- `payment_method` : `"om"` (Orange Money), `"cash"`, `"gratuit"`.
+- `payment_method` : `"om"` (Orange Money), `"cash"`, `"gratuit"`,
+  `"courtoisie"` (lot K : invitation émise par l'organisateur, qui en est
+  propriétaire ; `holder_label` = nom de l'invité ; ni paiement, ni commission,
+  ni remboursement ; `core/orders.SANS_PAIEMENT`).
 - `is_used` et `used_at` : marqués lors du scan à l'entrée.
 - `reservation_expires_at` : **legacy** (flux cash supprimé oct. 2026, plus écrit). Pour les réservations cash, deadline de
   confirmation par l'organisateur avant purge automatique.

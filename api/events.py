@@ -368,8 +368,10 @@ def set_sales_paused(request: Request, event_id: int, data: SalesIn, db: Session
         raise HTTPException(404, "Événement introuvable ou non autorisé")
     if not event.is_active or event.is_demo:
         raise HTTPException(409, "Événement retiré, annulé ou d'exemple : ventes fermées.")
-    if event.event_date and event.event_date <= datetime.utcnow():
-        raise HTTPException(409, "Événement commencé ou terminé : ventes déjà closes.")
+    from core.orders import fermeture_ventes
+    fin = fermeture_ventes(event)
+    if fin and fin <= datetime.utcnow():
+        raise HTTPException(409, "Billetterie déjà fermée : rien à suspendre.")
     if bool(event.sales_paused) != data.paused:
         event.sales_paused = data.paused
         db.commit()

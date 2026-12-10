@@ -234,8 +234,11 @@ GET     /organizer/audience/segments                                 organisateu
 GET     /organizer/audience/stats                                    organisateur
 POST    /organizer/boost/initiate                                    organisateur
 GET     /organizer/boost/my                                          organisateur
+DELETE  /organizer/comps/{ticket_id}                                 organisateur
 POST    /organizer/create-agent                                      organisateur
 POST    /organizer/events/{event_id}/cancel-request                  organisateur
+GET     /organizer/events/{event_id}/comps                           organisateur
+POST    /organizer/events/{event_id}/comps                           organisateur
 GET     /organizer/fb-package/my                                     organisateur
 POST    /organizer/fb-package/request                                organisateur
 POST    /organizer/payout-request                                    organisateur

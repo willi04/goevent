@@ -47,7 +47,8 @@ def details(t: Ticket, ev: Event) -> dict:
     « Pour : … »."""
     tier = trouver(ev, t.tier_name) if ev else None
     return {"ticket_id": t.id, "tier_name": t.tier_name, "per_ticket": par_billet(tier) if tier else 1,
-            "holder": t.holder_label, "buyer": (t.owner.full_name if t.owner else None), "name": _nom(t)}
+            "holder": t.holder_label, "buyer": (t.owner.full_name if t.owner else None), "name": _nom(t),
+            "invitation": t.payment_method == "courtoisie"}   # lot K : invitation de l'organisateur
 
 
 def liste_hors_ligne(db, ev: Event) -> dict:
@@ -59,7 +60,7 @@ def liste_hors_ligne(db, ev: Event) -> dict:
         tier = trouver(ev, t.tier_name)
         owner = owners.get(t.user_id)
         out.append({"i": t.id, "h": empreinte(t.qr_hash), "u": bool(t.is_used), "t": t.tier_name,
-                    "p": par_billet(tier) if tier else 1,
+                    "p": par_billet(tier) if tier else 1, "c": 1 if t.payment_method == "courtoisie" else 0,
                     "n": t.holder_label or (owner.full_name if owner else None) or "Client"})
     return {"event": {"id": ev.id, "title": ev.title, "date": ev.event_date.isoformat() + "Z" if ev.event_date else None},
             "generated_at": datetime.utcnow().isoformat() + "Z", "tickets": out}

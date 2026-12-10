@@ -60,6 +60,8 @@ def _build_audience_query(
         .options(joinedload(Ticket.owner), joinedload(Ticket.event))
         .join(Event, Event.id == Ticket.event_id)
         .filter(Event.organizer_id == organizer_id)
+        # Invitations de courtoisie (lot K) : détenues par l'organisateur, pas des clients
+        .filter(or_(Ticket.payment_method.is_(None), Ticket.payment_method != "courtoisie"))
     )
 
     # Filtre event

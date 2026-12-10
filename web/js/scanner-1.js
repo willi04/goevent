@@ -688,6 +688,7 @@ function ticketDetail(r) {
   if (r.tier_name) parts.push(r.tier_name);
   if (r.per_ticket > 1) parts.push(r.per_ticket + " personnes");
   if (r.holder) parts.push("Pour : " + r.holder);
+  if (r.invitation) parts.push("Invitation");   // lot K : billet de courtoisie
   return parts.join(" · ");
 }
 function markTicketLocal(ticketId) {
@@ -724,7 +725,7 @@ async function scanTicketOffline() {
   const heure = new Date(list.saved_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
   if (!t) return showResult("bad", "REFUSÉ", "Billet introuvable", "", label,
     "Absent de la liste du téléphone (" + heure + "). Billet acheté ou renvoyé depuis : vérifiez au retour du réseau.");
-  const info = { tier_name: t.t, per_ticket: t.p };
+  const info = { tier_name: t.t, per_ticket: t.p, invitation: !!t.c };
   if (t.u) return showResult("bad", "REFUSÉ", t.n, ticketDetail(info), label, "Billet DÉJÀ UTILISÉ.");
   t.u = true;
   lsSet(tlistKey(), list);

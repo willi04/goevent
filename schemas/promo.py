@@ -88,6 +88,9 @@ class PromoValidateOut(BaseModel):
     discount_fcfa: int = 0
     original_price: int = 0
     new_price: int = 0
+    # Lot K : prix exact par catégorie (la fiche recalculait par un ratio : écart de quelques FCFA
+    # avec le prix facturé, et promo affichée sur des catégories qu'elle ne couvre pas)
+    tiers: list = []
 
 
 class GeneratedCodeOut(BaseModel):

@@ -459,6 +459,13 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
   garde-fou : refus si l'une d'elles a changé depuis. Contrôle en fin de script.
 - Retour arrière : back-office → Contenu → Pages légales → Versions → republier la version 7
   ou 8.
+- Politique de remboursements : `scripts/2026-12-10_remboursements.sql` (base : version 10,
+  même garde-fou) : prix payé après promo, numéro de remboursement, avance sur recettes,
+  2.5 paiement reçu sans place disponible (remboursement frais compris), billets gratuits et
+  de courtoisie, QR perdu, fin des ventes, report hors frais de service.
+- **HTML de repli** : après chaque publication d'une page légale,
+  `python scripts/sync_legal_fallback.py` (lit `GET /pages/{slug}` en production, réécrit le
+  contenu de `data-cms-page` et la date dans `web/{slug}.html`), relire `git diff web/`, committer.
 - Contenu : 4.1/4.2 adresse confirmée ; 5.2 ; 6.1 fondateurs (5, premier événement payant) ;
   6.3 versements (48 h après le début, validation 48 h ouvrables, refus motivé) et avance sur
   recettes ; 6.5 fin des ventes ; 6.6 billets de courtoisie ; 8.1/8.2. Confidentialité : Zoho

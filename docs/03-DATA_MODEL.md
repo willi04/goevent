@@ -34,6 +34,7 @@ définies dans `core/migrations.py` et exécutées au démarrage du backend.
 | `payments` | `payment.py` | Traces des paiements NGSER (audit) |
 | `payout_requests` | `payment.py` | Demandes de retrait organisateur (solde et avance) |
 | `advance_agreements` | `advance.py` | Avance sur recettes ouverte à un organisateur (lot L) |
+| `email_verifications` | `email_verification.py` | Codes de confirmation d'adresse e-mail (lot V) |
 | `job_leases` | `payment.py` | Bail des tâches planifiées (réconciliation) |
 | `refund_requests` | `refund.py` | Demandes de remboursement fan |
 | `promo_codes` | `promo.py` | Codes promotionnels créés par les organisateurs |
@@ -84,6 +85,13 @@ Colonnes essentielles :
   pass d'invitation depuis le WhatsApp GoEvent, rien d'autre) — définit les
   capacités pour les comptes staff internes (voir
   `api/staff.py::_capabilities_for`).
+- `email` : adresse **confirmée** (lot V) ou antérieure au lot V (conservée
+  telle quelle, décision CTO 10/12) ; seule adresse du « PIN oublié » et des
+  alertes ; index unique `LOWER(email)`.
+- `pending_email` (lot V) : nouvelle adresse en attente de son code ; ne
+  réserve rien (pas d'index unique) ; les billets y partent si `email` est vide.
+- `email_verified_at` (lot V) : date de confirmation (nul pour les adresses
+  antérieures au lot V).
 - `orange_money` : numéro de réception des retraits pour les
   organisateurs, distinct du `phone_number` de connexion.
 - `agent_event_id` : pour les comptes agent, événement auquel ils sont
@@ -389,6 +397,12 @@ Une ligne par organisateur (`organizer_id` unique) : `rate_pct`, `cap_fcfa`,
 `AVANCE_TAUX_MAX` (50 %) et `AVANCE_PLAFOND_MAX` (1 000 000 FCFA) ;
 valeurs proposées `AVANCE_TAUX_DEFAUT` (30 %) et `AVANCE_PLAFOND_DEFAUT`
 (250 000 FCFA). Table neuve : `create_all` au démarrage.
+
+### `email_verifications` (lot V)
+
+Un code actif par compte (`user_id`, cascade) : `email` visée, `code_hash`
+(HMAC-SHA256 avec `SECRET_KEY`, jamais le code), `attempts` (5 au plus),
+`expires_at` (30 min). Supprimé à la confirmation ou à l'annulation.
 
 ### `email_outbox` (journal des e-mails, lot E)
 

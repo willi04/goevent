@@ -11,7 +11,9 @@ from datetime import datetime, timedelta
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, EmailStr, Field
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
@@ -28,7 +30,8 @@ from core.security import (
     get_current_user, get_optional_user, log_security_event,
 )
 from core import two_factor
-from core.email import envoyer_mail_code
+from core.email import envoyer_mail_code, envoyer_code_verification, envoyer_alerte_changement_email
+from core import email_verification as ev
 from models.user import User, PasswordReset
 from schemas.auth import (
     UserRegister, UserLogin, RefreshTokenRequest,
@@ -52,6 +55,7 @@ def _user_out(user: User) -> dict:
         "agent_event_id": user.agent_event_id,  # scanner : événement de l'agent
         "must_change_pin": bool(user.must_change_pin),  # PIN provisoire (staff) : écran de changement
         "two_factor": two_factor.status(user),            # bandeau d'activation / écran Sécurité
+        **ev.etat(user),                                  # lot V : adresse confirmée / en attente
     }
 
 
@@ -87,7 +91,8 @@ def _digits(phone) -> str:
 
 @router.post("/auth/register")
 @limiter.limit("30/minute")
-def register(request: Request, response: Response, data: UserRegister, db: Session = Depends(get_db)):
+def register(request: Request, response: Response, data: UserRegister, background_tasks: BackgroundTasks,
+             db: Session = Depends(get_db)):
     hit_or_429("10/hour", "register", _digits(data.phone_number),
                "Trop de tentatives d'inscription pour ce numéro. Réessayez dans une heure.")
     # Inscription publique : seulement fan/organizer/agent autorisés.
@@ -99,18 +104,15 @@ def register(request: Request, response: Response, data: UserRegister, db: Sessi
 
     if db.query(User).filter(User.phone_number == data.phone_number).first():
         raise HTTPException(400, "Ce numéro est déjà utilisé")
-    # Anti-collision email (cohérent avec index unique LOWER(email), Chantier 27).
-    # Sans ce check, l'IntegrityError du commit() remontait brute -> 500 mal formé
-    # -> "Failed to fetch" côté navigateur au lieu d'un message clair.
-    if data.email:
-        from sqlalchemy import func
-        if db.query(User).filter(func.lower(User.email) == data.email.lower()).first():
-            raise HTTPException(400, "Cet email existe déjà, choisissez-en un autre")
-            
+    # Lot V : l'adresse saisie attend son code (pending_email) ; seule une adresse CONFIRMÉE
+    # ailleurs est refusée. Avant : posée directement (index unique) → réservée sans preuve.
+    if data.email and ev.confirmee_ailleurs(db, data.email, None):
+        raise HTTPException(400, "Cet email existe déjà, choisissez-en un autre")
+
     user = User(
         phone_number=data.phone_number,
         full_name=data.full_name,
-        email=data.email,
+        pending_email=ev.normaliser(data.email) or None,
         pin_hash=hash_pin(data.pin_code),
         role=data.role,
         org_name=data.org_name,
@@ -119,6 +121,10 @@ def register(request: Request, response: Response, data: UserRegister, db: Sessi
     db.add(user)
     db.commit()
     db.refresh(user)
+    if user.pending_email:
+        code = ev.nouveau_code(db, user)
+        db.commit()
+        background_tasks.add_task(envoyer_code_verification, user.pending_email, user.full_name, code)
 
     return _issue(db, user, request, response, {
         "id": user.id,
@@ -126,10 +132,10 @@ def register(request: Request, response: Response, data: UserRegister, db: Sessi
         "role": user.role,
         "phone_number": user.phone_number,
         "phone": user.phone_number,
-        "email": user.email,
         "org_name": user.org_name,
         "org_type": user.org_type,
         "staff_function": user.staff_function,
+        **ev.etat(user),
     })
 
 
@@ -428,7 +434,7 @@ def me(current_user: User = Depends(get_current_user)):
         "name": current_user.full_name,
         "phone": current_user.phone_number,
         "phone_number": current_user.phone_number,  # alias pour cohérence front
-        "email": current_user.email,
+        **ev.etat(current_user),                          # lot V : email confirmé / email_pending
         "role": current_user.role,
         "org_name": current_user.org_name,
         "org_type": current_user.org_type,
@@ -453,19 +459,14 @@ def my_picture(current_user: User = Depends(get_current_user)):
 @router.put("/auth/me")
 def update_profile(data: UserUpdate, db: Session = Depends(get_db),
                    current_user: User = Depends(get_current_user)):
-    from sqlalchemy import func
     payload = data.model_dump(exclude_none=True)
 
-    # Anti-collision email (Chantier 27 : index unique LOWER(email))
-    new_email = payload.get("email")
-    if new_email and new_email.lower() != (current_user.email or "").lower():
-        clash = (
-            db.query(User)
-            .filter(func.lower(User.email) == new_email.lower(), User.id != current_user.id)
-            .first()
-        )
-        if clash:
-            raise HTTPException(409, "Cet email est déjà utilisé par un autre compte")
+    # Lot V : l'adresse ne se change plus ici (PIN + code : POST /auth/email/change). Les écrans
+    # renvoient l'adresse affichée à chaque sauvegarde : inchangée ou en attente = ignorée.
+    new_email = ev.normaliser(payload.pop("email", None))
+    if new_email and new_email not in (ev.normaliser(current_user.email), ev.normaliser(current_user.pending_email)):
+        raise HTTPException(409, "Pour changer d'adresse e-mail, utilisez « Changer d'adresse » "
+                                 "(code PIN puis code reçu par e-mail).")
 
     for k, v in payload.items():
         setattr(current_user, k, v)
@@ -497,6 +498,81 @@ def change_pin(request: Request, data: PinChange, db: Session = Depends(get_db),
     log_security_event(db, "sessions_revoked", request, current_user.id,
                        "Changement de PIN : %d autre(s) session(s) fermée(s)" % n)
     return {"message": "PIN modifié avec succès"}
+
+
+# ── ADRESSE E-MAIL : CHANGEMENT ET CONFIRMATION (lot V) ─────────
+class EmailChange(BaseModel):
+    email: EmailStr
+    pin: str = Field(..., min_length=6, max_length=6)
+
+
+class EmailCode(BaseModel):
+    code: str = Field(..., min_length=6, max_length=6)
+
+
+@router.post("/auth/email/change")
+@limiter.limit("5/hour", key_func=user_key)
+def change_email(request: Request, data: EmailChange, background_tasks: BackgroundTasks,
+                 db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Nouvelle adresse : PIN exigé (une session volée ne suffit pas), code envoyé à la NOUVELLE
+    adresse, ANCIENNE adresse confirmée prévenue et toujours active jusqu'au code."""
+    if not verify_pin(data.pin, current_user.pin_hash):
+        log_security_event(db, "email_change_bad_pin", request, current_user.id, "PIN incorrect")
+        raise HTTPException(400, "Code PIN incorrect.")
+    code = ev.demander(db, current_user, data.email)
+    db.commit()
+    if code:
+        background_tasks.add_task(envoyer_code_verification, current_user.pending_email,
+                                  current_user.full_name, code)
+        if current_user.email:
+            background_tasks.add_task(envoyer_alerte_changement_email, current_user.email,
+                                      current_user.full_name, current_user.pending_email, False)
+        log_security_event(db, "email_change_requested", request, current_user.id,
+                           "Nouvelle adresse en attente de confirmation")
+    return {**ev.etat(current_user),
+            "message": ("Code envoyé à %s : saisissez-le pour confirmer." % current_user.pending_email)
+            if code else "Adresse inchangée."}
+
+
+@router.post("/auth/email/resend")
+@limiter.limit("5/hour", key_func=user_key)
+def resend_email_code(request: Request, background_tasks: BackgroundTasks, db: Session = Depends(get_db),
+                      current_user: User = Depends(get_current_user)):
+    if not current_user.pending_email:
+        raise HTTPException(400, "Aucune adresse à confirmer.")
+    if ev.confirmee_ailleurs(db, current_user.pending_email, current_user.id):
+        raise HTTPException(409, "Cette adresse est déjà confirmée sur un autre compte.")
+    code = ev.nouveau_code(db, current_user)
+    db.commit()
+    background_tasks.add_task(envoyer_code_verification, current_user.pending_email, current_user.full_name, code)
+    return {**ev.etat(current_user), "message": "Nouveau code envoyé à %s." % current_user.pending_email}
+
+
+@router.post("/auth/email/verify")
+@limiter.limit("10/hour", key_func=user_key)
+def verify_email(request: Request, data: EmailCode, background_tasks: BackgroundTasks,
+                 db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from sqlalchemy.exc import IntegrityError
+    ancienne = ev.verifier(db, current_user, data.code)
+    try:
+        db.commit()
+    except IntegrityError:          # course : la même adresse confirmée au même instant ailleurs
+        db.rollback()
+        raise HTTPException(409, "Cette adresse vient d'être confirmée sur un autre compte.")
+    log_security_event(db, "email_verified", request, current_user.id, "Adresse e-mail confirmée")
+    if ancienne:
+        background_tasks.add_task(envoyer_alerte_changement_email, ancienne, current_user.full_name,
+                                  current_user.email, True)
+    return {**ev.etat(current_user), "message": "Adresse confirmée."}
+
+
+@router.delete("/auth/email/pending")
+def cancel_pending_email(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from models.email_verification import EmailVerification
+    current_user.pending_email = None
+    db.query(EmailVerification).filter(EmailVerification.user_id == current_user.id).delete()
+    db.commit()
+    return ev.etat(current_user)
 
 
 # ── MOT DE PASSE OUBLIÉ / RESET PIN ─────────────────────────────

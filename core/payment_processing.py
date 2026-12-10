@@ -212,10 +212,12 @@ def _process_ticket(db, order_id, code, transaction_amount=None):
             from core.email import envoyer_billet_email
             user = db.query(User).filter(User.id == pending[0].user_id).first()
             event = db.query(Event).filter(Event.id == pending[0].event_id).first()
-            if user and user.email and event:
+            from core.email_verification import adresse_billets
+            dest = adresse_billets(user)     # lot V : confirmée, sinon en attente (achat jamais bloqué)
+            if dest and event:
                 amount = sum(float(p.amount or 0) for p in payments)
                 envoyer_billet_email(
-                    email_client=user.email,
+                    email_client=dest,
                     nom_client=user.full_name or "Client",
                     ticket=pending[0],
                     event=event,

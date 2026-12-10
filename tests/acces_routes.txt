@@ -170,6 +170,10 @@ POST    /auth/2fa/disable                                            connecte
 POST    /auth/2fa/recovery-codes                                     connecte
 POST    /auth/2fa/setup                                              optionnel
 POST    /auth/2fa/verify                                             public
+POST    /auth/email/change                                           connecte
+DELETE  /auth/email/pending                                          connecte
+POST    /auth/email/resend                                           connecte
+POST    /auth/email/verify                                           connecte
 POST    /auth/forgot-password                                        public
 POST    /auth/login                                                  public
 POST    /auth/logout                                                 public

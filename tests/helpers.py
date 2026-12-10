@@ -29,6 +29,9 @@ def phone():
 
 
 def mkuser(role="fan", **kw):
+    # Lot V : un organisateur sans adresse confirmée ne peut pas demander de retrait
+    if role == "organizer":
+        kw.setdefault("email", "orga-%06d-%d@test.cf" % (random.randint(0, 999999), random.randint(0, 999999)))
     db = SessionLocal()
     u = User(phone_number=phone(), full_name="Test " + role, pin_hash=hash_pin(PIN), role=role,
              is_active=True, **kw)

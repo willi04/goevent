@@ -196,7 +196,17 @@ sont décrits ici en synthèse et détaillés dans leurs documents spécifiques.
 
 L'utilisateur s'inscrit avec son numéro de téléphone et un code PIN à 6
 chiffres. Le numéro de téléphone est l'identifiant unique de connexion.
-L'email est optionnel mais conseillé pour la récupération de PIN. Après
+L'email est optionnel mais conseillé pour la récupération de PIN. Lot V
+(`core/email_verification.py`) : l'adresse saisie attend un code à 6 chiffres
+(`pending_email`, 30 min, 5 essais) avant de devenir l'adresse du « PIN
+oublié » et des alertes (`email`). Changement : `POST /auth/email/change`
+(PIN exigé, ancienne adresse prévenue et active jusqu'au code), puis
+`POST /auth/email/verify` ; `/auth/email/resend`, `DELETE /auth/email/pending`.
+`PUT /auth/me` ne change plus l'adresse (409 si une autre est envoyée). Les
+billets partent à l'adresse confirmée, sinon à celle en attente (achat
+jamais bloqué). Retrait et avance : adresse confirmée exigée. Adresses
+antérieures au lot V : conservées telles quelles. Front : `btShowEmail`,
+`btEmailField`, `btEmailBanner` (`bt-api.js`). Après
 inscription, une **session serveur** est ouverte (`auth_sessions`,
 `core/auth_sessions.py`) et le client reçoit un JWT d'accès de 15 min
 portant l'identifiant de session (`sid`) + un jeton de renouvellement

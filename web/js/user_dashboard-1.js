@@ -59,7 +59,8 @@
    const inputPin = document.getElementById("set-pin");
 
    if (inputFullName) inputFullName.value = personalName;
-   if (inputEmail) inputEmail.value = user.email || "";
+   if (typeof btEmailField === "function") btEmailField("set-email");   // lot V : lecture seule + code
+   if (typeof btEmailBanner === "function") btEmailBanner();
    if (inputPhone) inputPhone.value = user.phone_number || "";
    if (inputOrange) inputOrange.value = user.orange_money || "";
 
@@ -67,8 +68,6 @@
 
    if (inputFullName)
      inputFullName.addEventListener("input", validateSettingsForm);
-   if (inputEmail)
-     inputEmail.addEventListener("input", validateSettingsForm);
    if (inputOrange)
      inputOrange.addEventListener("input", validateSettingsForm);
    if (inputPin) inputPin.addEventListener("input", validatePinForm);
@@ -110,22 +109,16 @@
    if (!btn) return;
 
    const name = document.getElementById("set-fullname").value.trim();
-   const email = document.getElementById("set-email").value.trim();
    const orange = document.getElementById("set-orangemoney").value.trim();
 
    const origName = user.full_name || user.name || "Fan";
-   const origEmail = user.email || "";
    const origOrange = user.orange_money || "";
 
-   const hasChanged =
-     name !== origName || email !== origEmail || orange !== origOrange;
+   const hasChanged = name !== origName || orange !== origOrange;
 
    let isValid = name.length >= 2;
 
-   if (email !== "") {
-     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-     if (!emailRegex.test(email)) isValid = false;
-   }
+   // Lot V : l'adresse ne se modifie plus ici (btShowEmail : PIN + code)
 
    btn.disabled = !(isValid && hasChanged);
  }
@@ -234,8 +227,6 @@
    const newFullName = document
      .getElementById("set-fullname")
      .value.trim();
-   const newEmail = document.getElementById("set-email").value.trim();
-
    let newOrangeMoney = document
      .getElementById("set-orangemoney")
      .value.trim();
@@ -245,12 +236,10 @@
    try {
      await btApi.put("/auth/me", {
        full_name: newFullName,
-       email: newEmail,
        orange_money: newOrangeMoney,
      });
 
      user.full_name = newFullName;
-     user.email = newEmail;
      user.orange_money = newOrangeMoney;
      btAuth.save(btAuth.getToken(), btAuth.getRefreshToken(), user);
 

@@ -300,6 +300,13 @@ MIGRATIONS = [
         "events.sales_paused (ventes suspendues)",
         "ALTER TABLE events ADD COLUMN IF NOT EXISTS sales_paused BOOLEAN NOT NULL DEFAULT false",
     ),
+    # Lot V : vérification des adresses e-mail (table users lue partout → ALTER à la main sur Neon
+    # AVANT le push ; ici : filet idempotent)
+    (
+        "users.pending_email + email_verified_at (vérification e-mail)",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS pending_email VARCHAR(254), "
+        "ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMP",
+    ),
     # Lot L : avance sur recettes (colonne lue par les routes de retrait → ALTER à la main sur
     # Neon AVANT le push ; ici : filet idempotent)
     (

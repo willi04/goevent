@@ -23,7 +23,7 @@ from core.config import settings
 MAX_TENTATIVES = 5
 MAX_AGE = timedelta(hours=24)
 ATTENTES = [timedelta(minutes=5), timedelta(minutes=15), timedelta(hours=1), timedelta(hours=3)]
-SANS_RELANCE = {"code"}          # codes de sécurité : périmés en 15 min
+SANS_RELANCE = {"code", "verification"}   # codes : périmés en 15-30 min, jamais relancés
 LOT_RELANCE = 10                 # envois relancés par passage de réconciliation
 
 

@@ -239,10 +239,11 @@ def reserve_free_ticket(request: Request,
 
     log_security_event(db, "free_ticket", None, current_user.id,
                        f"{qty} billet(s) gratuit(s) événement {event.id}" + (f" (promo {promo_obj.id})" if promo_obj else ""))
-    if current_user.email:
+    from core.email_verification import adresse_billets
+    if adresse_billets(current_user):
         background_tasks.add_task(
             envoyer_billet_email,
-            email_client=current_user.email,
+            email_client=adresse_billets(current_user),
             nom_client=current_user.full_name or "Client",
             ticket=new_ticket,
             event=event,

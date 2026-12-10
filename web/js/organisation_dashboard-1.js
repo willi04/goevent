@@ -75,7 +75,8 @@
    if (inputFullName) inputFullName.value = userName;
    if (inputPhone) inputPhone.value = user.phone_number || "";
    if (inputOrgName) inputOrgName.value = orgName;
-   if (inputEmail) inputEmail.value = user.email || "";
+   if (typeof btEmailField === "function") btEmailField("set-email");   // lot V : lecture seule + code
+   if (typeof btEmailBanner === "function") btEmailBanner();
    if (inputOrange) inputOrange.value = user.orange_money || "";
 
    // Activation de la validation en temps réel
@@ -83,8 +84,6 @@
      inputFullName.addEventListener("input", validateOrgSettingsForm);
    if (inputOrgName)
      inputOrgName.addEventListener("input", validateOrgSettingsForm);
-   if (inputEmail)
-     inputEmail.addEventListener("input", validateOrgSettingsForm);
    if (inputOrange)
      inputOrange.addEventListener("input", validateOrgSettingsForm);
    if (inputPin) inputPin.addEventListener("input", validateOrgPinForm);
@@ -107,27 +106,21 @@
 
    const name = document.getElementById("set-fullname").value.trim();
    const orgName = document.getElementById("set-orgname").value.trim();
-   const email = document.getElementById("set-email").value.trim();
    const orange = document.getElementById("set-orangemoney").value.trim();
 
    const origName = user.full_name || user.name || "Administrateur";
    const origOrg =
      user.org_name || user.organization_name || "Mon Organisation";
-   const origEmail = user.email || "";
    const origOrange = user.orange_money || "";
 
    const hasChanged =
      name !== origName ||
      orgName !== origOrg ||
-     email !== origEmail ||
      orange !== origOrange;
 
    let isValid = name.length >= 2 && orgName.length >= 2;
 
-   if (email !== "") {
-     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-     if (!emailRegex.test(email)) isValid = false;
-   }
+   // Lot V : l'adresse ne se modifie plus ici (btShowEmail : PIN + code)
 
    btn.disabled = !(isValid && hasChanged);
  }
@@ -323,8 +316,6 @@
      .getElementById("set-fullname")
      .value.trim();
    const newOrgName = document.getElementById("set-orgname").value.trim();
-   const newEmail = document.getElementById("set-email").value.trim();
-
    let newOrangeMoney = document
      .getElementById("set-orangemoney")
      .value.trim();
@@ -335,13 +326,11 @@
      await btApi.put("/auth/me", {
        full_name: newFullName,
        org_name: newOrgName,
-       email: newEmail,
        orange_money: newOrangeMoney,
      });
 
      user.full_name = newFullName;
      user.org_name = newOrgName;
-     user.email = newEmail;
      user.orange_money = newOrangeMoney;
      btAuth.save(btAuth.getToken(), btAuth.getRefreshToken(), user);
 

@@ -126,7 +126,7 @@ async function doSignup() {
   try {
     // Mode cookie : jeton de renouvellement en cookie HttpOnly, rien dans le navigateur.
     const data = await btApi.post("/auth/register", body, { headers: { "X-GoEvent-Auth": "cookie" } });
-    btToast("Compte créé avec succès !");
+    btToast("Compte créé ! Un code de confirmation a été envoyé à votre adresse e-mail.");
 
     btAuth.setSession(data.access_token, data.user);
 

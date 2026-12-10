@@ -1351,9 +1351,10 @@ function btShowSettings() {
       '<div class="bt-field"><label class="bt-label">Nom complet</label><input class="bt-input" id="s-name" value="' +
       _btEscapeHtml(user.name || "") +
       '"></div>' +
-      '<div class="bt-field"><label class="bt-label">Email</label><input class="bt-input" id="s-email" type="email" value="' +
-      _btEscapeHtml(user.email || "") +
-      '" placeholder="votre@email.com"></div>' +
+      '<div class="bt-field"><label class="bt-label">Email</label><input class="bt-input" id="s-email" type="email" readonly value="' +
+      _btEscapeHtml(user.email || user.email_pending || "") +
+      '" placeholder="Aucune adresse"><button type="button" class="bt-btn-outline" id="s-email-btn" style="margin-top:8px">' +
+      (user.email_pending ? "Confirmer l'adresse (code)" : user.email ? "Changer d'adresse" : "Ajouter une adresse") + "</button></div>" +
       orgExtra +
       '<button class="bt-btn-primary" id="s-save">Sauvegarder le profil</button>' +
       '<hr class="my-6 border-outline-variant/30">' +
@@ -1367,15 +1368,14 @@ function btShowSettings() {
       '<button class="bt-btn-outline" id="s-security" style="margin-top:10px">Double authentification et appareils connectés</button>',
   );
   document.getElementById("s-security").addEventListener("click", function () { ov.remove(); btShowSecurity(); });
+  document.getElementById("s-email-btn").addEventListener("click", function () { ov.remove(); btShowEmail(); });
   document.getElementById("s-save").onclick = async function () {
     var btn = document.getElementById("s-save");
     btn.classList.add("bt-loading");
     btn.textContent = "Sauvegarde...";
     try {
-      var body = {
-        full_name: document.getElementById("s-name").value.trim(),
-        email: document.getElementById("s-email").value.trim() || null,
-      };
+      // Lot V : l'adresse ne passe plus par le profil (btShowEmail : PIN + code)
+      var body = { full_name: document.getElementById("s-name").value.trim() };
       if (isOrg) body.org_name = document.getElementById("s-org").value.trim();
       await btApi.put("/auth/me", body);
       Object.assign(user, body);
@@ -1888,6 +1888,112 @@ function _btAskCode(title, text, allowRecovery) {
   });
 }
 
+// ── ADRESSE E-MAIL : AJOUT, CHANGEMENT, CONFIRMATION PAR CODE (lot V) ──
+// L'adresse confirmée (user.email) reçoit billets, « PIN oublié » et alertes ; une nouvelle adresse
+// attend son code (user.email_pending). Changement : PIN exigé, ancienne adresse prévenue.
+function _btEmailMaj(r) {
+  var u = btAuth.getUser() || {};
+  if (r) { u.email = r.email || null; u.email_pending = r.email_pending || null; u.email_confirmed = !!r.email; }
+  btAuth.save(btAuth.getToken(), btAuth.getRefreshToken(), u);
+  document.querySelectorAll("[data-bt-email-field]").forEach(function (el) { btEmailField(el.id); });
+  btEmailBanner();
+  return u;
+}
+function btShowEmail() {
+  var u = btAuth.getUser() || {};
+  var esc = _btEscapeHtml;
+  var attente = u.email_pending
+    ? '<div class="bt-field" style="background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:12px">' +
+      '<p class="text-sm" style="margin:0 0 8px 0">Code envoyé à <b>' + esc(u.email_pending) + "</b> (valable 30 min).</p>" +
+      '<input class="bt-input" id="em-code" inputmode="numeric" maxlength="6" placeholder="Code à 6 chiffres">' +
+      '<button class="bt-btn-primary" id="em-verify" style="margin-top:8px">Confirmer l\'adresse</button>' +
+      '<div style="display:flex;gap:8px;margin-top:8px"><button class="bt-btn-outline" id="em-resend">Renvoyer le code</button>' +
+      '<button class="bt-btn-outline" id="em-cancel">Annuler</button></div></div>'
+    : "";
+  var ov = btModal(
+    "<h3>Adresse e-mail</h3>" +
+      '<p class="text-sm" style="margin-bottom:12px">' +
+      (u.email ? "Adresse confirmée : <b>" + esc(u.email) + "</b>" : "Aucune adresse confirmée.") +
+      "<br><span class=\"text-xs\">Elle reçoit vos billets, vos codes « PIN oublié » et les alertes de sécurité.</span></p>" +
+      attente +
+      '<p class="text-xs font-bold uppercase tracking-widest text-outline mb-2" style="margin-top:12px">' +
+      (u.email ? "Changer d'adresse" : "Ajouter une adresse") + "</p>" +
+      '<div class="bt-field"><input class="bt-input" id="em-new" type="email" placeholder="nouvelle@adresse.com"></div>' +
+      '<div class="bt-field"><input class="bt-input" id="em-pin" type="password" inputmode="numeric" maxlength="6" placeholder="Votre code PIN"></div>' +
+      '<button class="bt-btn-outline" id="em-change">Recevoir un code</button>',
+  );
+  function occupe(btn, fn) {
+    return async function () {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      try { await fn(); } catch (e) { btToast(e.message || "Erreur", "error"); }
+      btn.disabled = false;
+    };
+  }
+  var bChange = document.getElementById("em-change");
+  bChange.onclick = occupe(bChange, async function () {
+    var r = await btApi.post("/auth/email/change", {
+      email: document.getElementById("em-new").value.trim(),
+      pin: document.getElementById("em-pin").value.trim(),
+    });
+    _btEmailMaj(r); btToast(r.message || "Code envoyé.", "success"); ov.remove(); btShowEmail();
+  });
+  var bVerify = document.getElementById("em-verify");
+  if (bVerify) bVerify.onclick = occupe(bVerify, async function () {
+    var r = await btApi.post("/auth/email/verify", { code: document.getElementById("em-code").value.trim() });
+    _btEmailMaj(r); btToast("Adresse confirmée.", "success"); ov.remove();
+  });
+  var bResend = document.getElementById("em-resend");
+  if (bResend) bResend.onclick = occupe(bResend, async function () {
+    var r = await btApi.post("/auth/email/resend", {});
+    btToast(r.message || "Code renvoyé.", "success");
+  });
+  var bCancel = document.getElementById("em-cancel");
+  if (bCancel) bCancel.onclick = occupe(bCancel, async function () {
+    var r = await btApi.delete("/auth/email/pending");
+    _btEmailMaj(r); ov.remove(); btShowEmail();
+  });
+}
+// Champ « email » des écrans Paramètres : lecture seule + état + bouton (l'adresse ne se modifie plus
+// dans le formulaire de profil).
+function btEmailField(id) {
+  var input = document.getElementById(id);
+  if (!input) return;
+  var u = btAuth.getUser() || {};
+  input.readOnly = true;
+  input.setAttribute("data-bt-email-field", "1");
+  input.value = u.email || u.email_pending || "";
+  var box = document.getElementById(id + "-etat");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = id + "-etat";
+    box.className = "flex items-center justify-between gap-2 mt-2";
+    input.insertAdjacentElement("afterend", box);
+  }
+  var etat = u.email_pending
+    ? '<span class="text-xs font-bold text-amber-700">À confirmer : code envoyé à ' + _btEscapeHtml(u.email_pending) + "</span>"
+    : u.email ? '<span class="text-xs font-bold text-green-700">Adresse confirmée</span>'
+    : '<span class="text-xs font-bold text-gray-500">Aucune adresse</span>';
+  box.innerHTML = etat + '<button type="button" class="text-xs font-bold text-primary underline shrink-0">' +
+    (u.email_pending ? "Saisir le code" : u.email ? "Changer" : "Ajouter") + "</button>";
+  box.querySelector("button").onclick = btShowEmail;
+}
+// Bandeau en tête des tableaux de bord : adresse à confirmer
+function btEmailBanner() {
+  var u = btAuth.getUser() || {};
+  var old = document.getElementById("bt-email-banner");
+  if (!u.email_pending) { if (old) old.remove(); return; }
+  var main = document.querySelector("main") || document.body;
+  var b = old || document.createElement("div");
+  b.id = "bt-email-banner";
+  b.className = "mx-4 md:mx-8 mt-4 mb-2 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3";
+  b.innerHTML = '<p class="text-sm text-amber-900"><b>Confirmez votre adresse e-mail.</b> Un code a été envoyé à ' +
+    _btEscapeHtml(u.email_pending) + ". Sans confirmation, le « PIN oublié » ne fonctionne pas.</p>" +
+    '<button type="button" class="shrink-0 px-4 py-2 rounded-xl bg-amber-600 text-white font-bold text-sm">Saisir le code</button>';
+  b.querySelector("button").onclick = btShowEmail;
+  if (!old) main.insertBefore(b, main.firstChild);
+}
+
 function btShowSecurity() {
   var ov = _btMfaDialog('<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
     '<h3 style="margin:0">Sécurité du compte</h3><button type="button" data-sec-close aria-label="Fermer" style="background:none;border:none;font-size:1.4rem;cursor:pointer;color:#6f7a70">×</button></div>' +
@@ -1973,6 +2079,7 @@ btActions({
   btShowSettings: btShowSettings,
   btShowFeedback: btShowFeedback,
   btShowSecurity: btShowSecurity,
+  btShowEmail: btShowEmail,
 });
 btActionsLazy({
   btSetStar: function () { return window.btSetStar; },

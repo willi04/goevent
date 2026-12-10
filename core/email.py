@@ -339,3 +339,60 @@ def envoyer_refus_annulation(email_dest, nom, event_title, motif):
     msg = nouveau_message(email_dest, "Demande d'annulation refusée : " + " ".join(str(event_title or "").split())[:90])
     msg.attach(MIMEText(html_body, "html"))
     envoyer(msg, "refus_annulation")
+
+
+def _masque_email(adresse):
+    """jean.dupont@gmail.com → j•••••••••t@gmail.com (alertes envoyées à l'ancienne adresse)."""
+    local, _, dom = str(adresse or "").partition("@")
+    if not dom:
+        return "•••"
+    return (local[0] + "•" * max(1, len(local) - 2) + (local[-1] if len(local) > 1 else "")) + "@" + dom
+
+
+def envoyer_code_verification(email_dest, nom, code):
+    """Lot V : code à 6 chiffres pour confirmer une nouvelle adresse (30 min)."""
+    html_body = f"""
+    <html><body style="font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px; text-align: center;">
+      <div style="background:#ffffff; max-width:420px; margin:0 auto; padding:30px; border-radius:20px; border:1px solid #e2e2e2;">
+        <h2 style="color:#00502c; margin:0 0 5px 0;">GoEvent</h2>
+        <p style="color:#888; font-size:10px; text-transform:uppercase; letter-spacing:2px;">Confirmation de votre adresse</p>
+        <p style="color:#1a1c1c; font-size:15px; margin-top:25px;">Bonjour {_esc(nom or "")},</p>
+        <p style="color:#4b5563; font-size:14px; line-height:1.6;">Saisissez ce code sur GoEvent pour confirmer
+          que cette adresse est bien la vôtre :</p>
+        <div style="background:#f0fdf4; border:1px solid #bbf7d0; padding:18px; margin:22px auto; border-radius:12px;">
+          <p style="color:#00502c; font-size:32px; letter-spacing:8px; margin:0; font-family:monospace; font-weight:bold;">{_esc(code)}</p>
+        </div>
+        <p style="color:#888; font-size:11px; line-height:1.5;">Code valable <b>30 minutes</b>. Une fois confirmée, cette
+          adresse recevra vos billets, vos codes « PIN oublié » et les alertes de sécurité.<br>
+          Si vous n'avez rien demandé, ignorez cet e-mail : l'adresse ne sera pas ajoutée.</p>
+      </div>
+    </body></html>
+    """
+    msg = nouveau_message(email_dest, "Votre code de confirmation GoEvent : " + str(code))
+    msg.attach(MIMEText(html_body, "html"))
+    envoyer(msg, "verification")
+
+
+def envoyer_alerte_changement_email(ancienne, nom, nouvelle, confirme=False):
+    """Lot V : prévient l'ANCIENNE adresse confirmée qu'une autre adresse est demandée (ou vient de la
+    remplacer). Si ce n'est pas le titulaire, sa session est compromise : changer le PIN."""
+    quoi = ("a remplacé votre adresse sur votre compte GoEvent" if confirme
+            else "a été demandée pour remplacer votre adresse sur votre compte GoEvent")
+    html_body = f"""
+    <html><body style="font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px;">
+      <div style="background:#ffffff; max-width:500px; margin:0 auto; padding:30px; border-radius:20px; border:1px solid #e2e2e2;">
+        <h2 style="color:#00502c; margin:0 0 5px 0;">GoEvent</h2>
+        <p style="color:#1a1c1c; font-size:15px;">Bonjour {_esc(nom or "")},</p>
+        <p style="color:#4b5563; font-size:14px; line-height:1.6;">L'adresse <strong>{_esc(_masque_email(nouvelle))}</strong> {quoi}.</p>
+        <div style="background:#fef2f2; border-left:4px solid #b91c1c; padding:12px 15px; margin:20px 0;">
+          <p style="color:#1a1c1c; font-size:14px; margin:0;"><strong>Ce n'est pas vous ?</strong> Changez immédiatement votre
+          code PIN (Paramètres → Sécurité, puis « Déconnecter les autres appareils ») et écrivez-nous à
+          {_esc(settings.MAIL_CONTACT)}.</p>
+        </div>
+      </div>
+    </body></html>
+    """
+    msg = nouveau_message(ancienne, "Sécurité : changement d'adresse e-mail demandé" if not confirme
+                          else "Sécurité : votre adresse e-mail a été remplacée")
+    msg.attach(MIMEText(html_body, "html"))
+    envoyer(msg, "alerte_email")

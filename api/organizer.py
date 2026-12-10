@@ -52,6 +52,11 @@ def _demande_versement(request: Request, data: dict, background_tasks: Backgroun
     except (TypeError, ValueError):
         raise HTTPException(400, "Données invalides")
 
+    # Lot V : l'alerte « numéro de retrait changé » et les avis de versement partent à l'adresse
+    # CONFIRMÉE : sans elle, un compte détourné viderait la cagnotte sans que le titulaire le sache.
+    if not user.email:
+        raise HTTPException(400, "Confirmez d'abord votre adresse e-mail (Paramètres) : les alertes de "
+                                 "sécurité de vos retraits y sont envoyées.")
     phone_number = str(data.get("phone_number") or "").strip() or user.orange_money
     if not phone_number or not re.match(r"^\+236\d{8}$", phone_number):
         raise HTTPException(400, "Numéro Orange Money invalide (format +236XXXXXXXX)")

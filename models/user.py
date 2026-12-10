@@ -11,6 +11,11 @@ class User(Base):
     phone_number = Column(String, unique=True, index=True)
     full_name    = Column(String)
     email        = Column(String, nullable=True)
+    # Lot V : `email` = adresse CONFIRMÉE (ou antérieure au lot V, conservée telle quelle) : seule
+    # adresse du « PIN oublié » et des alertes. Une nouvelle adresse attend dans pending_email
+    # jusqu'au code (core/email_verification.py) ; elle ne réserve rien (pas d'index unique).
+    pending_email     = Column(String(254), nullable=True)
+    email_verified_at = Column(DateTime, nullable=True)
     pin_hash     = Column(String)
     profile_picture = Column(Text, nullable=True)
     role         = Column(String, default="fan")

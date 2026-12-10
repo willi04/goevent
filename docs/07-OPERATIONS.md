@@ -449,6 +449,21 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
 - **Catégories** : liste fermée dans `core/event_categories.py` ; ajouter une
   catégorie = l'ajouter à `CATEGORIES` (et au formulaire organisateur).
 
+## Vérification des adresses e-mail (lot V)
+
+- **Avant le push** (console Neon, production) :
+  `SET lock_timeout = '5s'; ALTER TABLE users ADD COLUMN IF NOT EXISTS pending_email VARCHAR(254), ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMP;`
+  (la table `email_verifications` est créée au démarrage).
+- **Adresses existantes** : conservées telles quelles (décision CTO 10/12),
+  `email_verified_at` nul ; aucune action.
+- **Support** (« je ne reçois pas le code ») : vérifier l'adresse en attente
+  `SELECT id, pending_email FROM users WHERE id = …;` et le journal
+  `SELECT status, last_error FROM email_outbox WHERE kind = 'verification' AND recipient = '…' ORDER BY id DESC LIMIT 5;`
+  Le code n'est jamais relancé automatiquement : « Renvoyer le code » (5/h).
+- **Journaux** : `email_change_requested`, `email_change_bad_pin`, `email_verified`.
+- **Organisateur sans adresse confirmée** : retrait et avance refusés
+  (« Confirmez d'abord votre adresse e-mail »).
+
 ## E-mails (lot E)
 
 - **Bascule vers ZeptoMail** (domaine `goevent.africa` vérifié dans

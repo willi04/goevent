@@ -131,7 +131,7 @@
           Politique de Confidentialité
         </h1>
         <p class="text-neutral-500 text-sm" data-cms-page-date>
-          Dernière mise à jour : 21 Juin 2026
+          Dernière mise à jour : 10 décembre 2026
         </p>
       </div>
 
@@ -147,15 +147,9 @@
       <!-- Contenu légal -->
       <div class="legal-content bg-white rounded-3xl p-8 md:p-12 shadow-sm" data-cms-page="confidentialite">
         <h2>1. Identité du responsable de traitement</h2>
-        <p>
-          Le responsable du traitement des données personnelles collectées sur la plateforme
-          GoEvent est <strong>Emmanuel Madoukou</strong>, entrepreneur individuel établi à Bangui,
-          République Centrafricaine.
-        </p>
-        <p>
-          📧 Contact : <strong>goevent.africa@gmail.com</strong><br />
-          📍 Bangui, République Centrafricaine
-        </p>
+        <p>Le responsable du traitement des données personnelles collectées sur la plateforme GoEvent est <strong>GoEvent SARLU</strong>, société à responsabilité limitée unipersonnelle au capital de 150 000 FCFA, immatriculée au RCCM de Bangui sous le numéro CA/BG/2026B2593, représentée par son gérant, Monsieur Emmanuel MADOUKOU.<br>
+📧 <a href="mailto:goevent.africa@gmail.com">goevent.africa@gmail.com</a><br>
+📍 Avenue D. Dacko, à proximité du marché de Bimbo, Bangui, République Centrafricaine</p>
 
         <h2>2. Cadre juridique applicable</h2>
         <p>
@@ -193,7 +187,7 @@
             </tr>
             <tr>
               <td>Adresse e-mail</td>
-              <td>Notifications, contact, récupération de compte</td>
+              <td>Envoi des billets, notifications, récupération du code PIN (adresse confirmée par un code)</td>
               <td>Oui</td>
             </tr>
             <tr>
@@ -215,6 +209,7 @@
           <li><strong>Données de connexion</strong> : adresse IP, type de navigateur, date et heure des connexions</li>
           <li><strong>Données techniques</strong> : type d'appareil utilisé, système d'exploitation</li>
           <li><strong>Données comportementales</strong> : pages visitées, organisateurs suivis, événements favoris</li>
+          <li><strong>Journal des e-mails envoyés</strong> : adresse du destinataire, objet, date et statut de l'envoi, pour vérifier qu'un billet ou un code est bien parti et relancer un envoi en échec</li>
         </ul>
 
         <h3>3.3 Données de paiement</h3>
@@ -222,7 +217,7 @@
           Les transactions sont effectuées via <strong>Orange Money</strong>. GoEvent ne stocke
           jamais vos identifiants Orange Money ni vos codes PIN bancaires. Seul le numéro de
           téléphone associé à Orange Money est utilisé, et uniquement le temps de la transaction.
-        </p>
+        </p><p>Dès sa mise en service, le paiement Mobile Money pourra aussi être traité par notre prestataire NGSER, selon les mêmes principes : GoEvent ne stocke ni code secret ni identifiant de paiement.</p>
 
         <h3 id="invitations">3.4 Invitations digitales (événements privés)</h3>
         <p>
@@ -248,6 +243,13 @@
           ses droits (section 9) auprès de l'organisateur ou directement auprès de GoEvent.
         </p>
 
+        <h3>3.5 Billets de courtoisie</h3>
+        <p>
+          Lorsqu'un Organisateur offre un billet de courtoisie, GoEvent enregistre le nom de l'invité saisi par
+          l'Organisateur, qui garantit être autorisé à le communiquer. Ce nom figure sur le billet et s'affiche
+          à l'agent de contrôle à l'entrée. Aucun numéro ni adresse de l'invité n'est collecté.
+        </p>
+
         <h2>4. Finalités du traitement</h2>
         <p>Vos données sont utilisées pour :</p>
         <ul>
@@ -268,22 +270,18 @@
         </ul>
 
         <h2>6. Destinataires des données</h2>
-        <p>
-          Vos données sont accessibles uniquement aux personnes et entités strictement
-          nécessaires :
-        </p>
-        <ul>
-          <li><strong>L'équipe interne de GoEvent</strong> : pour le support et l'administration</li>
-          <li><strong>L'Organisateur</strong> : reçoit votre nom et numéro lors de l'achat d'un de ses billets</li>
-          <li><strong>Les Agents de contrôle</strong> : voient uniquement le statut de votre billet (valide/utilisé)</li>
-          <li><strong>Orange Centrafrique</strong> : pour le traitement des paiements Orange Money</li>
-         <li><strong>Nos prestataires techniques</strong> : Render (hébergement application complète frontend + backend), Neon (base de données managée)</li>
-          <li><strong>WhatsApp (Meta Platforms)</strong> : acheminement des pass d'invitation aux invités des événements privés</li>
-        </ul>
-        <p>
-          <strong>GoEvent ne vend jamais vos données personnelles</strong> à des tiers, à des fins
-          publicitaires ou autres.
-        </p>
+        <p>Vos données sont accessibles uniquement aux personnes et entités qui en ont strictement besoin :</p><ul>
+<li><strong>L’équipe de GoEvent SARLU</strong> : pour le support, l’administration et la sécurité de la plateforme.</li>
+<li><strong>L’Organisateur</strong> : il reçoit votre nom et votre numéro lorsque vous achetez ou réservez un billet pour l’un de ses événements, y compris lorsque vous avez commencé un achat sans le terminer. Pour les invitations, c’est lui qui fournit la liste de ses invités (voir section 3.4).</li>
+<li><strong>Les agents de contrôle</strong> : ils voient uniquement les informations nécessaires à l’entrée, c’est-à-dire le statut du billet ou du pass (valide, utilisé, annulé) et, pour les invitations, le nom de l’invité. Ils ne voient jamais votre numéro de téléphone.</li>
+<li><strong>Nos prestataires de paiement</strong> : Orange Centrafrique (Orange Money) et, dès sa mise en service, NGSER (Nouvelle Génération de Services), prestataire de paiement Mobile Money. Ils reçoivent uniquement les données nécessaires à la transaction : numéro de téléphone, montant et référence.</li>
+<li><strong>Nos prestataires techniques</strong> : Vercel (hébergement du site web), Render (hébergement du serveur de l’application), Neon (base de données) et, pour l’envoi des e-mails de la plateforme (billets, codes de confirmation, réinitialisation du code PIN, notifications aux Organisateurs), Zoho Corporation (service ZeptoMail) et Google.</li>
+<li><strong>WhatsApp (Meta Platforms)</strong> : acheminement des pass d’invitation aux invités des événements privés.</li>
+<li><strong>Les autorités compétentes</strong> : uniquement sur demande légale, par exemple une réquisition judiciaire.</li>
+</ul><p>Nos prestataires techniques agissent uniquement sur instruction de GoEvent SARLU. Orange Centrafrique, NGSER et WhatsApp appliquent en outre leur propre politique de confidentialité.</p><p>
+
+
+</p><p><strong>GoEvent SARLU ne vend jamais vos données personnelles</strong> à des tiers, ni à des fins publicitaires ni à aucune autre fin.</p>
 
         <h2>7. Durée de conservation</h2>
         <table class="data-table">
@@ -313,6 +311,14 @@
             <tr>
               <td>Données de paiement Orange Money</td>
               <td>Non stockées (transaction directe)</td>
+            </tr>
+            <tr>
+              <td>Journal des e-mails envoyés</td>
+              <td>90 jours</td>
+            </tr>
+            <tr>
+              <td>Codes de confirmation d'adresse e-mail</td>
+              <td>30 minutes (supprimés dès leur utilisation)</td>
             </tr>
             <tr>
               <td>Listes d'invités (événements privés)</td>
@@ -366,8 +372,7 @@
 
         <h3>9.6 Comment exercer vos droits</h3>
         <p>
-          Pour exercer l'un de ces droits, contactez-nous par e-mail à
-          <strong>goevent.africa@gmail.com</strong> en précisant votre demande.
+          Pour exercer l'un de ces droits, contactez-nous par e-mail à goevent.africa@gmail.com&nbsp;en précisant votre demande.
           GoEvent s'engage à répondre dans un délai maximum de <strong>30 jours</strong>.
         </p>
 
@@ -386,13 +391,10 @@
         </p>
 
         <h2>11. Transferts internationaux</h2>
-        <p>
-          Vos données sont stockées sur des serveurs hébergés dans l'<strong>Union
-          Européenne</strong> et aux <strong>États-Unis</strong> selon les régions de nos
-          prestataires (Render et Neon). Ces hébergeurs appliquent des standards de sécurité
-          internationaux (ISO 27001, SOC 2 Type II) et garantissent le chiffrement des données
-          au repos et en transit.
-        </p>
+        <p>Le fonctionnement de la plateforme nécessite d’héberger vos données chez nos prestataires techniques, sur des serveurs situés hors de la République Centrafricaine. La base de données est hébergée dans l’Union européenne (Francfort, Allemagne). Le site et le serveur de l’application (Vercel, Render) ainsi que l’envoi des e-mails (Zoho, Google) peuvent faire appel à des serveurs situés dans l’Union européenne et aux États-Unis.</p><p>GoEvent SARLU choisit des prestataires audités selon des standards de sécurité internationaux reconnus, notamment SOC 2. Ils chiffrent les données pendant leur transfert et leur stockage.</p><p>Les pass d’invitation envoyés par WhatsApp transitent par les serveurs de Meta Platforms, selon sa propre politique de confidentialité.</p><p>
+
+
+</p><p>Vos données ne sont transférées que pour les finalités décrites à la section 4. Elles ne sont jamais cédées à des tiers établis à l’étranger.</p>
 
         <h2>12. Données des mineurs</h2>
         <p>
@@ -413,13 +415,13 @@
           Si vous estimez que vos droits ne sont pas respectés, vous pouvez :
         </p>
         <ul>
-          <li>Nous contacter en premier lieu à <strong>goevent.africa@gmail.com</strong></li>
-          <li>Saisir l'autorité compétente en RCA (Autorité de Régulation des Communications Électroniques et des Postes — ARPCE)</li>
+          <li>Nous contacter en premier lieu à goevent.africa@gmail.com</li>
+          <li>Saisir l’autorité compétente en RCA (Autorité de Régulation des Communications Électroniques et de la Poste — ARCEP)</li>
         </ul>
 
         <div class="mt-12 pt-8 border-t border-neutral-200 text-center">
           <p class="text-xs text-neutral-400 italic">
-            GoEvent — Politique de Confidentialité · Version du 28 avril 2026
+            GoEvent — Politique de Confidentialité · Version du 10 Décembre 2026
           </p>
         </div>
       </div>

@@ -684,8 +684,13 @@ violation venant d'une extension de navigateur (`chrome-extension://…`,
 | `🚨 process_ngser PAYOUT : statut ambigu` | Retrait en code 4/5/6 | Incident « Retrait bloqué en cours » |
 | `❌ Webhook : erreur check_payment_status` | NGSER injoignable | Le cron rattrapera ; si persistant → incident « NGSER indisponible » |
 | `[Migration] ⚠️` | Migration non appliquée | Lire l'erreur, redéployer |
+| `🚨 process_ngser BOOST` / `FBPACK` … `paiement tardif` (+ `security_logs.promo_late_payment`) | Organisateur débité pour un boost / pack déjà clos (échec, abandon) | Vérifier chez NGSER ; activer à la main ou rembourser l'organisateur |
 
 ### Journal de sécurité (`security_logs`)
+
+Promotion (lot M3) : `fbpack_cancelled_paid` (pack Facebook payé annulé par l'admin :
+remboursement à verser, montant dans le détail), `promo_late_payment` (voir ci-dessus).
+Un boost acheté alors qu'un autre est actif sur l'événement commence à la fin du premier.
 
 Événements utiles : `payout_paid`, `payout_rejected`, `payout_ambiguous`,
 `payout_phone_changed` (numéro de destination des fonds modifié),

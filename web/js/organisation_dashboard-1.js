@@ -798,8 +798,9 @@
  async function loadEventsForAgents() {
    const select = document.getElementById("ag-event");
    try {
-     const stats = await btApi.get("/organizer/stats");
-     window.lastOrganizerStats = window.lastOrganizerStats || stats;
+     // Lot M3 : statistiques déjà chargées réutilisées (avant : second appel complet)
+     const stats = window.lastOrganizerStats || await btApi.get("/organizer/stats");
+     window.lastOrganizerStats = stats;
      // Lot I : événements encore contrôlables seulement (le serveur refuse les autres)
      const cibles = (stats.events || []).filter((e) => evenementControlable(e) && e.visibility !== "private")
        .sort((a, b) => new Date(a.event_date) - new Date(b.event_date));
@@ -807,7 +808,7 @@
        select.innerHTML =
          '<option value="">Sélectionnez un événement...</option>' +
          cibles
-           .map((e) => `<option value="${Number(e.id) || 0}">${_btEscapeHtml(e.title)} · ${new Date(e.event_date).toLocaleDateString("fr-FR")}</option>`)
+           .map((e) => `<option value="${Number(e.id) || 0}">${_btEscapeHtml(e.title)} · ${new Date(e.event_date).toLocaleDateString("fr-FR", { timeZone: "Africa/Bangui" })}</option>`)
            .join("");
      } else {
        select.innerHTML =
@@ -832,24 +833,24 @@
      container.innerHTML = agents
        .map(
          (a) => `
-       <div class="bg-gray-50 rounded-2xl p-4 flex items-center justify-between border border-gray-100 hover:border-primary/20 transition-all">
-           <div class="flex items-center gap-4">
+       <div class="bg-gray-50 rounded-2xl p-4 flex items-center justify-between gap-3 border border-gray-100 hover:border-primary/20 transition-all">
+           <div class="flex items-center gap-4 min-w-0 flex-1">
                <div class="w-10 h-10 bg-primary/10 text-primary rounded-full flex items-center justify-center font-bold">
                    ${_btEscapeHtml((a.full_name || "?").charAt(0).toUpperCase())}
                </div>
                <div>
                    <p class="font-bold text-gray-900 text-sm">${_btEscapeHtml(a.full_name)}</p>
                    <p class="text-xs text-gray-500 flex items-center gap-1 mt-0.5"><span class="material-symbols-outlined text-[14px]">phone_iphone</span> ${_btEscapeHtml(a.phone_number)}</p>
-                   <p class="text-[10px] font-bold text-primary mt-1 px-2 py-0.5 bg-primary/10 rounded-full inline-block truncate max-w-[150px] sm:max-w-[200px]">🎟️ ${_btEscapeHtml(a.event_name)}${a.event_date ? " · " + new Date(a.event_date).toLocaleDateString("fr-FR") : ""}</p>
+                   <p class="text-[10px] font-bold text-primary mt-1 px-2 py-0.5 bg-primary/10 rounded-full inline-block truncate max-w-[150px] sm:max-w-[200px]">🎟️ ${_btEscapeHtml(a.event_name)}${a.event_date ? " · " + new Date(a.event_date).toLocaleDateString("fr-FR", { timeZone: "Africa/Bangui" }) : ""}</p>
                </div>
            </div>
            <div class="flex items-center gap-1 shrink-0">
              ${a.managed_by_goevent ? "" : `<button data-on-click="ouvrirReaffectation(${Number(a.id) || 0})" title="Affecter à un autre événement" class="p-2 text-gray-500 hover:text-primary hover:bg-primary/10 rounded-xl transition-colors">
                <span class="material-symbols-outlined">event</span>
              </button>`}
-             <button data-on-click="deleteAgent(${Number(a.id) || 0})" class="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors">
+             ${a.managed_by_goevent ? '<span title="Agent d’invitations géré par GoEvent" class="text-[10px] font-bold text-gray-500 bg-gray-100 px-2 py-1 rounded-full whitespace-nowrap">GoEvent</span>' : `<button data-on-click="deleteAgent(${Number(a.id) || 0})" title="Retirer l'agent" class="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors">
                <span class="material-symbols-outlined">delete</span>
-             </button>
+             </button>`}
            </div>
        </div>
    `,
@@ -867,8 +868,11 @@
    btn.innerHTML = "Création...";
    btn.disabled = true;
 
-   let phone = document.getElementById("ag-phone").value.trim();
-   if (!phone.startsWith("+236")) phone = "+236" + phone;
+   // Lot M3 : « 72 00 00 00 », « 0023672… » ou « +236 72… » → +23672000000 (le serveur vérifie)
+   let phone = document.getElementById("ag-phone").value.replace(/\D/g, "");
+   if (phone.startsWith("00236")) phone = phone.slice(2);
+   if (phone.length === 8) phone = "236" + phone;
+   phone = "+" + phone;
 
    const payload = {
      full_name: document.getElementById("ag-name").value.trim(),
@@ -910,7 +914,7 @@
      loadAgents(); // Rafraîchit la liste
    } catch (error) {
      if (typeof btToast === "function")
-       btToast("Erreur lors de la suppression", "error");
+       btToast(error.message || "Erreur lors de la suppression", "error");
    }
  }
 
@@ -937,7 +941,7 @@
        <p class="text-sm text-gray-500 font-medium mb-5">${_btEscapeHtml(a.full_name)} · actuellement : ${_btEscapeHtml(a.event_name)}</p>
        <label class="block text-sm font-bold text-gray-700 mb-2">Nouvel événement</label>
        <select id="reassign-event" class="w-full bg-white border border-gray-300 rounded-xl px-4 py-3.5 outline-none font-semibold text-gray-900 mb-3">
-         ${cibles.map((e) => `<option value="${Number(e.id) || 0}">${_btEscapeHtml(e.title)} · ${new Date(e.event_date).toLocaleDateString("fr-FR")}</option>`).join("")}
+         ${cibles.map((e) => `<option value="${Number(e.id) || 0}">${_btEscapeHtml(e.title)} · ${new Date(e.event_date).toLocaleDateString("fr-FR", { timeZone: "Africa/Bangui" })}</option>`).join("")}
        </select>
        <p class="text-xs text-gray-500 mb-5">L'agent garde son numéro et son PIN. Il ne pourra plus contrôler l'ancien événement ; son scanner passe au nouveau à la prochaine ouverture.</p>
        <button id="btn-reassign" data-on-click="confirmerReaffectation(${Number(agentId) || 0})" class="w-full py-4 rounded-xl font-bold bg-primary text-white active:scale-95 shadow-md flex items-center justify-center gap-2">
@@ -980,7 +984,7 @@
          }
  
          list.innerHTML = myPayouts.map(p => {
-             const date = new Date(p.created_at).toLocaleDateString("fr-FR", { day: '2-digit', month: 'short', year: 'numeric' });
+             const date = new Date(p.created_at).toLocaleDateString("fr-FR", { timeZone: "Africa/Bangui", day: '2-digit', month: 'short', year: 'numeric' });
              let badge = "";
              if (p.status === "paye") badge = '<span class="bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1 w-max"><span class="material-symbols-outlined text-[14px]">check_circle</span> Payé</span>';
              else if (p.status === "en_attente") badge = '<span class="bg-orange-100 text-orange-700 px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1 w-max"><span class="material-symbols-outlined text-[14px]">hourglass_empty</span> En attente</span>';
@@ -990,7 +994,7 @@
                  <tr class="border-b border-gray-50 hover:bg-gray-50/50 transition-colors">
                      <td class="p-4 text-sm text-gray-500 font-medium">${date}</td>
                      <td class="p-4 text-sm text-gray-900 font-bold">${_btEscapeHtml(p.event_title)}${p.kind === "avance" ? ' <span class="text-[10px] font-bold uppercase text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full">Avance</span>' : ""}</td>
-                     <td class="p-4 text-sm text-green-600 font-black">${p.amount.toLocaleString("fr-FR")} FCFA</td>
+                     <td class="p-4 text-sm text-green-600 font-black">${nbO(p.amount)} FCFA</td>
                      <td class="p-4">${badge}</td>
                  </tr>
              `;
@@ -1037,7 +1041,7 @@
      const taux = eventData?.founder_offer ? 0 : _btPct("organizer_pct", 7);
      const blocMontants = `
          <div class="bg-gray-50 rounded-2xl p-4 border border-gray-100 mb-4 space-y-2 text-left">
-           ${ligne("Billets payés", (f.tickets_paid || 0).toLocaleString("fr-FR") + (f.tickets_free ? " (+ " + f.tickets_free + " gratuit" + (f.tickets_free > 1 ? "s" : "") + ")" : ""))}
+           ${ligne("Billets payés", nbO((f.tickets_paid || 0)) + (f.tickets_free ? " (+ " + f.tickets_free + " gratuit" + (f.tickets_free > 1 ? "s" : "") + ")" : ""))}
            ${f.tickets_comp ? ligne("Invitations offertes", String(f.tickets_comp)) : ""}
            ${ligne("Ventes (prix des billets)", fcfa(f.gross_fcfa))}
            ${ligne("Commission GoEvent (" + taux + " %)", "−\u00a0" + fcfa(f.organizer_fee_fcfa), "text-red-500")}
@@ -1054,7 +1058,7 @@
      if (av.offered && (av.status || !eventTermine)) {
        const etatAvance = { en_attente: "en attente de validation", en_cours: "virement en cours", paye: "versée", annule: "annulée" };
        const tete = `<p class="text-sm font-bold text-blue-900">Avance sur recettes</p>
-           <p class="text-xs text-blue-800/80 mt-1">${Number(av.rate_pct) || 0} % de votre part déjà encaissée en ligne, au plus ${fcfa(av.cap_fcfa)}, à partir de ${Number(av.min_tickets) || 0} billets payés en ligne et ${av.opens_at ? "du " + new Date(av.opens_at).toLocaleDateString("fr-FR") : "3 jours avant"}. Déduite de votre paiement après l'événement.</p>`;
+           <p class="text-xs text-blue-800/80 mt-1">${Number(av.rate_pct) || 0} % de votre part déjà encaissée en ligne, au plus ${fcfa(av.cap_fcfa)}, à partir de ${Number(av.min_tickets) || 0} billets payés en ligne et ${av.opens_at ? "du " + new Date(av.opens_at).toLocaleDateString("fr-FR", { timeZone: "Africa/Bangui" }) : "3 jours avant"}. Déduite de votre paiement après l'événement.</p>`;
        let corps;
        if (av.status && av.status !== "annule") {
          corps = `<p class="text-sm font-bold text-blue-900 mt-3">Avance de ${fcfa(av.requested_fcfa)} : ${etatAvance[av.status] || _btEscapeHtml(av.status)}</p>`;
@@ -1197,10 +1201,14 @@
            Partager l'événement
          </button>
          ${eventData?.has_sales ? `
-         <button data-on-click="telechargerReleve(${Number(eventId) || 0})" class="w-full py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 bg-gray-100 text-gray-800 hover:bg-gray-200 active:scale-95 mb-3">
-           <span class="material-symbols-outlined text-[20px]">download</span>
-           Télécharger le relevé de ventes (CSV)
-         </button>` : ""}
+         <div class="grid grid-cols-2 gap-2 mb-3">
+           <button data-on-click="telechargerRelevePdf(${Number(eventId) || 0})" class="py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 bg-gray-100 text-gray-800 hover:bg-gray-200 active:scale-95">
+             <span class="material-symbols-outlined text-[20px]">download</span> Relevé PDF
+           </button>
+           <button data-on-click="telechargerReleve(${Number(eventId) || 0})" class="py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 bg-gray-100 text-gray-800 hover:bg-gray-200 active:scale-95">
+             <span class="material-symbols-outlined text-[20px]">download</span> Relevé CSV
+           </button>
+         </div>` : ""}
          
          ${blocAnnulation}
        </div>
@@ -1240,20 +1248,20 @@
              <div class="bg-gray-50 rounded-2xl p-4 border border-gray-100 mb-6 space-y-3">
                  <div class="flex justify-between text-sm text-gray-600">
                      <span>Recette brute des ventes</span>
-                     <span class="font-bold">${brut.toLocaleString("fr-FR")} FCFA</span>
+                     <span class="font-bold">${nbO(brut)} FCFA</span>
                  </div>
                  <div class="flex justify-between text-sm text-red-500">
                      <span>Commission GoEvent (${taux} %)</span>
-                     <span class="font-bold">- ${frais.toLocaleString("fr-FR")} FCFA</span>
+                     <span class="font-bold">- ${nbO(frais)} FCFA</span>
                  </div>
                  ${deja ? `<div class="flex justify-between text-sm text-gray-600">
                      <span>Déjà versé ou en cours</span>
-                     <span class="font-bold">- ${deja.toLocaleString("fr-FR")} FCFA</span>
+                     <span class="font-bold">- ${nbO(deja)} FCFA</span>
                  </div>` : ""}
                  <div class="w-full h-px bg-gray-200 my-2"></div>
                  <div class="flex justify-between text-lg text-green-700 font-black">
                      <span>Net à vous transférer</span>
-                     <span>${cagnotteNet.toLocaleString("fr-FR")} FCFA</span>
+                     <span>${nbO(cagnotteNet)} FCFA</span>
                  </div>
              </div>
  
@@ -1463,13 +1471,13 @@
    const e = _shareEventData;
    const date = e.event_date 
      ? new Date(e.event_date).toLocaleString("fr-FR", {
-         weekday: "long", day: "numeric", month: "long", year: "numeric",
+         timeZone: "Africa/Bangui", weekday: "long", day: "numeric", month: "long", year: "numeric",
          hour: "2-digit", minute: "2-digit"
        })
      : "Date à confirmer";
    const orga = e.organizer || e.organizer_name || "Organisateur";
    const price = e.price 
-     ? `${e.price.toLocaleString("fr-FR")} FCFA` 
+     ? `${nbO(e.price)} FCFA` 
      : "Prix à confirmer";
    return `🎉 ${e.title}\n\n📅 ${date}\n📍 ${e.location || "Lieu à confirmer"}\n💰 À partir de ${price}\n🎤 Organisé par ${orga}\n\nRéserve ta place sur GoEvent :\n${buildShareLink()}`;
  }
@@ -1593,7 +1601,7 @@
      const pk = BOOST_PACKAGES[el.getAttribute("data-boost-perday")];
      const perDay = pk.amount / pk.duration;
      const saving = Math.round((1 - perDay / base) * 100);
-     el.textContent = "≈ " + Math.round(perDay).toLocaleString("fr-FR") + " / jour" + (saving >= 5 ? " (-" + saving + "%)" : "");
+     el.textContent = "≈ " + nbO(Math.round(perDay)) + " / jour" + (saving >= 5 ? " (-" + saving + "%)" : "");
    });
    const input = document.getElementById("fbpack-budget");
    if (input) input.min = String(FB_PACK.min);
@@ -1653,10 +1661,10 @@
  function populateEventSelects() {
    const events = window.lastOrganizerStats?.events || [];
    const now = new Date();
-   const futureEvents = events.filter(e => {
-     if (!e.event_date) return true;
-     return new Date(e.event_date) >= now;
-   });
+   // Lot M3 : mêmes règles que le serveur (public, en ligne, à venir, ni exemple ni annulation)
+   const futureEvents = events.filter(e => e.visibility !== "private" && e.is_active !== false && !e.is_demo
+     && (!e.cancellation_status || e.cancellation_status === "rejete")
+     && (!e.event_date || new Date(e.event_date) >= now));
 
    const optionsHtml = futureEvents.length === 0
      ? '<option value="">Aucun événement à venir</option>'
@@ -1667,6 +1675,36 @@
    const fbpackSel = document.getElementById("fbpack-event-select");
    if (boostSel) boostSel.innerHTML = optionsHtml;
    if (fbpackSel) fbpackSel.innerHTML = optionsHtml;
+   majForfaitsBoost();
+ }
+
+ // Lot M3 : un forfait plus long que le temps restant avant l'événement est grisé (le serveur le
+ // refuse) ; le plus court reste toujours possible.
+ function majForfaitsBoost() {
+   const sel = document.getElementById("boost-event-select");
+   const ev = (window.lastOrganizerStats?.events || []).find((e) => String(e.id) === String(sel && sel.value));
+   const restants = ev && ev.event_date ? Math.max(1, Math.ceil((new Date(ev.event_date) - Date.now()) / 86400000)) : Infinity;
+   const plusCourt = Math.min.apply(null, Object.values(BOOST_PACKAGES).map((p) => p.duration));
+   const note = document.getElementById("boost-pkg-note");
+   let grises = 0;
+   document.querySelectorAll(".boost-pkg-card").forEach((card) => {
+     const pk = BOOST_PACKAGES[card.dataset.pkg];
+     const off = !!pk && pk.duration > Math.max(plusCourt, restants);
+     card.disabled = off;
+     card.classList.toggle("opacity-40", off);
+     card.classList.toggle("cursor-not-allowed", off);
+     if (off) grises++;
+     if (off && _selectedBoostPkg === card.dataset.pkg) {
+       _selectedBoostPkg = null;
+       card.classList.add("border-gray-200"); card.classList.remove("border-primary", "bg-primary/5");
+       const recap = document.getElementById("boost-recap"); if (recap) recap.classList.add("hidden");
+       const btn = document.getElementById("btn-initiate-boost"); if (btn) btn.disabled = true;
+     }
+   });
+   if (note) {
+     note.textContent = grises ? `L'événement a lieu dans ${restants} jour${restants > 1 ? "s" : ""} : les forfaits plus longs ne sont pas proposés.` : "";
+     note.classList.toggle("hidden", !grises);
+   }
  }
 
  function prefilOrangeMoneyFields() {
@@ -1680,6 +1718,8 @@
  // ─── BOOST ────────────────────────────────────────────
 
  function selectBoostPackage(code) {
+   const carte = document.querySelector(`.boost-pkg-card[data-pkg="${code}"]`);
+   if (carte && carte.disabled) return;
    _selectedBoostPkg = code;
    document.querySelectorAll(".boost-pkg-card").forEach(card => {
      if (card.dataset.pkg === code) {
@@ -1696,7 +1736,7 @@
    const recapText = document.getElementById("boost-recap-text");
    if (recap && recapText) {
      recap.classList.remove("hidden");
-     recapText.textContent = `${pkg.label} de boost — ${pkg.amount.toLocaleString("fr-FR")} FCFA`;
+     recapText.textContent = `${pkg.label} de boost — ${nbO(pkg.amount)} FCFA`;
    }
 
    document.getElementById("btn-initiate-boost").disabled = false;
@@ -1704,7 +1744,6 @@
 
  async function submitBoost() {
    const eventId = parseInt(document.getElementById("boost-event-select").value);
-   const phone = document.getElementById("boost-phone").value.trim();
 
    if (!eventId) {
      btToast("Sélectionnez un événement", "error");
@@ -1712,10 +1751,6 @@
    }
    if (!_selectedBoostPkg) {
      btToast("Choisissez une durée de boost", "error");
-     return;
-   }
-   if (!phone || phone.length < 8) {
-     btToast("Numéro Orange Money invalide", "error");
      return;
    }
 
@@ -1728,7 +1763,6 @@
      const res = await btApi.post("/organizer/boost/initiate", {
        event_id: eventId,
        package_code: _selectedBoostPkg,
-       phone: phone,
      });
 
      if (res.payment_url) {
@@ -1757,16 +1791,15 @@
    }
    const margin = Math.round(budget * FB_PACK.marginPct / 100);
    const total = budget + margin;
-   document.getElementById("fbpack-budget-display").textContent = budget.toLocaleString("fr-FR") + " FCFA";
-   document.getElementById("fbpack-margin-display").textContent = margin.toLocaleString("fr-FR") + " FCFA";
-   document.getElementById("fbpack-total-display").textContent = total.toLocaleString("fr-FR") + " FCFA";
+   document.getElementById("fbpack-budget-display").textContent = nbO(budget) + " FCFA";
+   document.getElementById("fbpack-margin-display").textContent = nbO(margin) + " FCFA";
+   document.getElementById("fbpack-total-display").textContent = nbO(total) + " FCFA";
    recap.classList.remove("hidden");
  }
 
  async function submitFbPack() {
    const eventId = parseInt(document.getElementById("fbpack-event-select").value);
    const budget = parseInt(document.getElementById("fbpack-budget").value);
-   const phone = document.getElementById("fbpack-phone").value.trim();
    const age_range = document.getElementById("fbpack-age").value || null;
    const zone = document.getElementById("fbpack-zone").value.trim() || null;
    const notes = document.getElementById("fbpack-notes").value.trim() || null;
@@ -1776,14 +1809,9 @@
      return;
    }
    if (!budget || budget < FB_PACK.min) {
-     btToast("Le budget minimum est de " + FB_PACK.min.toLocaleString("fr-FR") + " FCFA", "error");
+     btToast("Le budget minimum est de " + nbO(FB_PACK.min) + " FCFA", "error");
      return;
    }
-   if (!phone || phone.length < 8) {
-     btToast("Numéro Orange Money invalide", "error");
-     return;
-   }
-
    const btn = document.getElementById("btn-initiate-fbpack");
    const origText = btn.innerHTML;
    btn.disabled = true;
@@ -1793,7 +1821,6 @@
      const payload = {
        event_id: eventId,
        budget_fb_fcfa: budget,
-       phone: phone,
      };
      if (age_range) payload.age_range = age_range;
      if (zone) payload.zone = zone;
@@ -1868,10 +1895,13 @@
  }
 
  function renderBoostCard(b) {
-   const statusInfo = boostStatusBadge(b.status);
-   const dateInfo = b.ends_at
-     ? `Jusqu'au ${new Date(b.ends_at).toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "numeric" })}`
-     : `Créé le ${new Date(b.created_at).toLocaleDateString("fr-FR", { day: "2-digit", month: "short" })}`;
+   const programme = b.status === "actif" && b.starts_at && new Date(b.starts_at) > new Date();
+   const statusInfo = boostStatusBadge(programme ? "programme" : b.status);
+   const dateInfo = programme
+     ? `Commence le ${new Date(b.starts_at).toLocaleDateString("fr-FR", { timeZone: "Africa/Bangui", day: "2-digit", month: "short" })}`
+     : b.ends_at
+     ? `Jusqu'au ${new Date(b.ends_at).toLocaleDateString("fr-FR", { timeZone: "Africa/Bangui", day: "2-digit", month: "short", year: "numeric" })}`
+     : `Créé le ${new Date(b.created_at).toLocaleDateString("fr-FR", { timeZone: "Africa/Bangui", day: "2-digit", month: "short" })}`;
 
    return `
      <div class="border border-gray-200 bg-orange-50/30 rounded-2xl p-4 flex items-center justify-between flex-wrap gap-3">
@@ -1881,7 +1911,7 @@
          </div>
          <div class="min-w-0">
            <p class="font-bold text-gray-900 text-sm truncate">🔥 Boost ${b.duration_days} jours — ${_btEscapeHtml(b.event_title)}</p>
-           <p class="text-xs text-gray-500 mt-0.5">${dateInfo} · ${b.amount_fcfa.toLocaleString("fr-FR")} FCFA</p>
+           <p class="text-xs text-gray-500 mt-0.5">${dateInfo} · ${nbO(b.amount_fcfa)} FCFA</p>
          </div>
        </div>
        ${statusInfo}
@@ -1898,7 +1928,8 @@
          </div>
          <div class="min-w-0">
            <p class="font-bold text-gray-900 text-sm truncate">📘 Pack FB — ${_btEscapeHtml(p.event_title)}</p>
-           <p class="text-xs text-gray-500 mt-0.5">Budget ${p.budget_fb_fcfa.toLocaleString("fr-FR")} FCFA · Total payé ${p.total_paid_fcfa.toLocaleString("fr-FR")} FCFA</p>
+           <p class="text-xs text-gray-500 mt-0.5">Budget ${nbO(p.budget_fb_fcfa)} FCFA · Total payé ${nbO(p.total_paid_fcfa)} FCFA</p>
+           ${p.cm_notes && (p.status === "annule" || p.status === "actif" || p.status === "termine") ? `<p class="text-xs text-gray-600 mt-1">Note GoEvent : ${_btEscapeHtml(p.cm_notes)}</p>` : ""}
          </div>
        </div>
        ${statusInfo}
@@ -1908,14 +1939,16 @@
  function boostStatusBadge(status) {
    const map = {
      "actif":              ["bg-green-100 text-green-700",   "Actif",            "check_circle"],
+     "programme":          ["bg-blue-100 text-blue-700",     "Programmé",        "schedule"],
      "en_attente_om":      ["bg-orange-100 text-orange-700", "En attente paiement", "hourglass_empty"],
      "expire":             ["bg-gray-100 text-gray-600",     "Terminé",          "history"],
+     "expire_sans_preuve": ["bg-gray-100 text-gray-500",     "Paiement non finalisé", "block"],
      "annule":             ["bg-red-100 text-red-700",       "Annulé",           "cancel"],
      "echec_paiement":     ["bg-red-100 text-red-700",       "Paiement échoué",  "error"],
      "expire_abandonne":   ["bg-gray-100 text-gray-500",     "Abandonné",        "block"],
    };
    const [cls, label, icon] = map[status] || ["bg-gray-100 text-gray-600", status, "info"];
-   return `<span class="inline-flex items-center gap-1 ${cls} px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap"><span class="material-symbols-outlined text-[14px]">${icon}</span>${label}</span>`;
+   return `<span class="inline-flex items-center gap-1 ${cls} px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap"><span class="material-symbols-outlined text-[14px]">${icon}</span>${_btEscapeHtml(label)}</span>`;
  }
  // ════════════════════════════════════════════════════════
  // CHANTIER 19.A : CODES PROMO (CRUD + partage)
@@ -1957,15 +1990,21 @@
  function renderPromoRow(p) {
    const valueLabel = p.discount_type === "percent"
      ? `-${p.discount_value}%`
-     : `-${parseInt(p.discount_value).toLocaleString("fr-FR")} FCFA`;
+     : `-${nbO(parseInt(p.discount_value))} FCFA`;
 
    const usageLabel = p.max_uses_global
      ? `${p.used_count}/${p.max_uses_global}`
      : `${p.used_count}`;
 
-   const statusBadge = p.is_active
-     ? '<span class="bg-green-100 text-green-700 px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap">Actif</span>'
-     : '<span class="bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap">Désactivé</span>';
+   const maintenant = Date.now();
+   const [etatCls, etatLabel] = !p.is_active ? ["bg-gray-100 text-gray-500", "Désactivé"]
+     : p.ends_at && new Date(p.ends_at).getTime() < maintenant ? ["bg-gray-100 text-gray-500", "Expiré"]
+     : p.max_uses_global && p.used_count >= p.max_uses_global ? ["bg-gray-100 text-gray-500", "Épuisé"]
+     : p.starts_at && new Date(p.starts_at).getTime() > maintenant ? ["bg-blue-100 text-blue-700", "Programmé"]
+     : ["bg-green-100 text-green-700", "Actif"];
+   const statusBadge = `<span class="${etatCls} px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap">${etatLabel}</span>`;
+   const periode = [p.starts_at ? "du " + new Date(p.starts_at).toLocaleDateString("fr-FR", { timeZone: "Africa/Bangui", day: "numeric", month: "short" }) : "",
+                    p.ends_at ? "jusqu'au " + new Date(p.ends_at).toLocaleDateString("fr-FR", { timeZone: "Africa/Bangui", day: "numeric", month: "short" }) : ""].filter(Boolean).join(" ");
 
    const scopeLabel = p.event_id
      ? (p.tier_name
@@ -1985,7 +2024,7 @@
                <span class="font-black text-base text-gray-900 font-mono tracking-wide">${_btEscapeHtml(p.code)}</span>
                ${statusBadge}
              </div>
-             <p class="text-xs text-gray-500 mt-0.5 truncate">${_btEscapeHtml(scopeLabel)}</p>
+             <p class="text-xs text-gray-500 mt-0.5 truncate">${_btEscapeHtml(scopeLabel)}${periode ? " · " + _btEscapeHtml(periode) : ""}</p>
            </div>
          </div>
          <div class="text-right shrink-0">
@@ -2032,10 +2071,10 @@
  async function viewPromoStats(promoId) {
    try {
      const p = await btApi.get(`/organizer/promo-codes/${promoId}`);
-     const totalDiscount = parseInt(p.total_discount_fcfa || 0).toLocaleString("fr-FR");
+     const totalDiscount = nbO(parseInt(p.total_discount_fcfa || 0));
      const valueLabel = p.discount_type === "percent"
        ? `-${p.discount_value}%`
-       : `-${parseInt(p.discount_value).toLocaleString("fr-FR")} FCFA`;
+       : `-${nbO(parseInt(p.discount_value))} FCFA`;
 
      btModal(`
        <h3>📊 Stats du code <span class="font-mono text-purple-600">${_btEscapeHtml(p.code)}</span></h3>
@@ -2277,9 +2316,10 @@
      "annule":             ["bg-red-100 text-red-700",       "Annulé",           "cancel"],
      "echec_paiement":     ["bg-red-100 text-red-700",       "Paiement échoué",  "error"],
      "expire_abandonne":   ["bg-gray-100 text-gray-500",     "Abandonné",        "block"],
+     "expire_sans_preuve": ["bg-gray-100 text-gray-500",     "Paiement non finalisé", "block"],
    };
    const [cls, label, icon] = map[status] || ["bg-gray-100 text-gray-600", status, "info"];
-   return `<span class="inline-flex items-center gap-1 ${cls} px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap"><span class="material-symbols-outlined text-[14px]">${icon}</span>${label}</span>`;
+   return `<span class="inline-flex items-center gap-1 ${cls} px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap"><span class="material-symbols-outlined text-[14px]">${icon}</span>${_btEscapeHtml(label)}</span>`;
  }
 
  // ════════════════════════════════════════════════════════
@@ -2356,10 +2396,10 @@
    try {
      const stats = await btApi.get("/organizer/audience/stats");
 
-     document.getElementById("aud-total-contacts").textContent = stats.total_contacts.toLocaleString("fr-FR");
-     document.getElementById("aud-total-ca").textContent = parseInt(stats.total_ca_fcfa).toLocaleString("fr-FR") + " F";
+     document.getElementById("aud-total-contacts").textContent = nbO(stats.total_contacts);
+     document.getElementById("aud-total-ca").textContent = nbO(parseInt(stats.total_ca_fcfa)) + " F";
      document.getElementById("aud-nb-events").textContent = stats.nb_events;
-     document.getElementById("aud-unique-buyers").textContent = (stats.segments?.total_unique_buyers || 0).toLocaleString("fr-FR");
+     document.getElementById("aud-unique-buyers").textContent = nbO((stats.segments?.total_unique_buyers || 0));
 
      document.getElementById("aud-seg-recurrent").textContent = stats.segments?.recurrent || 0;
      document.getElementById("aud-seg-premium").textContent = stats.segments?.premium || 0;
@@ -2449,7 +2489,7 @@
      // Compteur
      const counter = document.getElementById("aud-list-counter");
      if (counter) {
-       counter.textContent = `${_audState.totalLoaded.toLocaleString("fr-FR")} / ${res.total.toLocaleString("fr-FR")} affichés`;
+       counter.textContent = `${nbO(_audState.totalLoaded)} / ${nbO(res.total)} affichés`;
      }
 
      if (sentinel) {
@@ -2458,7 +2498,7 @@
          sentinel.textContent = "Scrollez pour charger plus...";
        } else if (_audState.totalLoaded >= AUD_MAX_TOTAL && res.total > AUD_MAX_TOTAL) {
          sentinel.classList.remove("hidden");
-         sentinel.innerHTML = `<div class="text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3 inline-block"><strong>Limite affichage atteinte (${AUD_MAX_TOTAL.toLocaleString("fr-FR")}).</strong> Affinez vos filtres ou exportez en CSV pour la liste complète.</div>`;
+         sentinel.innerHTML = `<div class="text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3 inline-block"><strong>Limite affichage atteinte (${nbO(AUD_MAX_TOTAL)}).</strong> Affinez vos filtres ou exportez en CSV pour la liste complète.</div>`;
        } else {
          sentinel.classList.add("hidden");
        }
@@ -2477,7 +2517,7 @@
    const sentinel = document.getElementById("audience-sentinel");
    if (sentinel) {
      sentinel.classList.remove("hidden");
-     sentinel.innerHTML = `<div class="text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3 inline-block"><strong>Limite affichage atteinte (${AUD_MAX_TOTAL.toLocaleString("fr-FR")}).</strong> Affinez vos filtres ou exportez en CSV.</div>`;
+     sentinel.innerHTML = `<div class="text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3 inline-block"><strong>Limite affichage atteinte (${nbO(AUD_MAX_TOTAL)}).</strong> Affinez vos filtres ou exportez en CSV.</div>`;
    }
  }
 
@@ -2503,11 +2543,11 @@
    }[c.statut] || "bg-gray-100 text-gray-600";
 
    const dateAchat = c.date_achat
-     ? new Date(c.date_achat).toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "numeric" })
+     ? new Date(c.date_achat).toLocaleDateString("fr-FR", { timeZone: "Africa/Bangui", day: "2-digit", month: "short", year: "numeric" })
      : "—";
 
    const prix = c.prix_paye_fcfa
-     ? parseInt(c.prix_paye_fcfa).toLocaleString("fr-FR") + " F"
+     ? nbO(parseInt(c.prix_paye_fcfa)) + " F"
      : "Gratuit";
 
    const tel = c.telephone || "—";
@@ -2536,7 +2576,10 @@
          </div>
          <div class="text-right shrink-0">
            <div class="text-base font-black text-gray-900">${prix}</div>
-           <span class="${statusBadgeCls} text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap">${_btEscapeHtml(c.statut)}</span>
+           <span class="${statusBadgeCls} text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap">${_btEscapeHtml(({
+             paye: "Payé", paye_cash: "Payé", reservation_cash: "Réservé", en_attente_om: "Paiement en cours",
+             expire_abandonne: "Abandonné", echec_paiement: "Paiement échoué", echec_init_ngser: "Paiement échoué",
+           })[c.statut] || c.statut)}</span>
          </div>
        </div>
      </div>`;
@@ -2728,9 +2771,11 @@ async function rafraichirEntrees(eventId) {
 }
 
 // Lot M2 : relevé de ventes CSV (comptabilité, litiges), sans données personnelles des acheteurs
-async function telechargerReleve(eventId) {
+function telechargerRelevePdf(eventId) { return telechargerReleve(eventId, "pdf"); }
+async function telechargerReleve(eventId, format) {
+  const ext = format === "pdf" ? "pdf" : "csv";
   try {
-    const res = await btFetchRaw("/organizer/events/" + Number(eventId) + "/statement.csv");
+    const res = await btFetchRaw("/organizer/events/" + Number(eventId) + "/statement." + ext);
     if (!res) return;
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
@@ -2741,7 +2786,7 @@ async function telechargerReleve(eventId) {
     const a = document.createElement("a");
     const m = (res.headers.get("Content-Disposition") || "").match(/filename="?([^"]+)"?/);
     a.href = url;
-    a.download = m ? m[1] : "releve_ventes.csv";
+    a.download = m ? m[1] : "releve_ventes." + ext;
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     window.URL.revokeObjectURL(url);
     btToast("Relevé téléchargé.", "success");
@@ -2882,7 +2927,7 @@ function ouvrirModalAvance(eventId) {
   const ev = window.lastOrganizerStats?.events?.find((e) => e.id === eventId);
   const av = (ev && ev.advance) || {};
   if (!av.offered || av.blocked_reason) return;
-  const fcfa = (n) => Math.round(n || 0).toLocaleString("fr-FR") + " FCFA";
+  const fcfa = (n) => nbO(Math.round(n || 0)) + " FCFA";
   const modal = document.createElement("div");
   modal.className = "fixed inset-0 bg-black/50 backdrop-blur-sm z-[60] flex items-center justify-center p-4";
   modal.innerHTML = `
@@ -3003,6 +3048,7 @@ function copyPromoLinkById(id) {
 
 // Actions data-on-* de la page (docs/05, « Actions déclaratives »)
 window.BT_ACTIONS_LAZY = Object.assign(window.BT_ACTIONS_LAZY || {}, {
+  majForfaitsBoost: () => majForfaitsBoost, telechargerRelevePdf: () => telechargerRelevePdf,
   rafraichirEntrees: () => rafraichirEntrees, telechargerReleve: () => telechargerReleve,
   addTierRow: () => addTierRow, clearSegmentFilter: () => clearSegmentFilter,
   ouvrirEditionEvenementCtx: () => ouvrirEditionEvenementCtx, previewEditCover: () => previewEditCover,

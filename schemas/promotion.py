@@ -13,11 +13,14 @@ class BoostInitiateIn(BaseModel):
     """Payload : l'orga lance un boost forfaitaire."""
     event_id: int
     package_code: Literal["7d", "30d", "90d"]
-    phone: str = Field(..., min_length=8, max_length=20)
+    # Lot M3 : facultatif et inutilisé (le numéro se saisit sur la page de paiement NGSER)
+    phone: Optional[str] = Field(None, max_length=20)
 
     @field_validator("phone")
     @classmethod
-    def normalize_phone(cls, v: str) -> str:
+    def normalize_phone(cls, v):
+        if not v:
+            return None
         v = v.strip().replace(" ", "").replace("-", "")
         if v.startswith("00236"):
             v = "+" + v[2:]
@@ -59,14 +62,17 @@ class FbPackRequestIn(BaseModel):
     """Payload : l'orga demande un Pack FB."""
     event_id: int
     budget_fb_fcfa: int = Field(..., ge=1, le=10_000_000)  # minimum en vigueur vérifié dans la route (tarifs back-office)
-    phone: str = Field(..., min_length=8, max_length=20)
+    # Lot M3 : facultatif et inutilisé (le numéro se saisit sur la page de paiement NGSER)
+    phone: Optional[str] = Field(None, max_length=20)
     age_range: Optional[str] = Field(None, max_length=20)
     zone: Optional[str] = Field(None, max_length=100)
     notes: Optional[str] = Field(None, max_length=1000)
 
     @field_validator("phone")
     @classmethod
-    def normalize_phone(cls, v: str) -> str:
+    def normalize_phone(cls, v):
+        if not v:
+            return None
         v = v.strip().replace(" ", "").replace("-", "")
         if v.startswith("00236"):
             v = "+" + v[2:]

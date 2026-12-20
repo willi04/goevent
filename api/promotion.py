@@ -5,17 +5,19 @@ Chantier 17 : Routes Régie publicitaire forfaitaire.
 Tarifs : core/pricing.get_pricing() (réglés dans le back-office, défauts core/config.py).
 """
 
+import math
 import uuid
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from pydantic import BaseModel, Field
 
 from core.database import get_db
+from core.limiter import limiter, user_key
 from core.security import get_current_user, log_security_event
 from core.permissions import require_staff_function, get_current_admin_or_staff, get_current_organizer
 from core.ngser import create_payment_session
@@ -73,7 +75,22 @@ def _check_event_ownership(db: Session, event_id: int, user: User) -> Event:
     # Event doit être à venir (pas de promo sur du passé)
     if event.event_date and event.event_date < datetime.utcnow():
         raise HTTPException(400, "L'événement est déjà passé")
+    # Lot M3 : pas de promotion payante d'un événement annulé (demande acceptée par l'admin)
+    from models.partner import CancellationRequest
+    if db.query(CancellationRequest.id).filter(CancellationRequest.event_id == event.id,
+                                               CancellationRequest.status.in_(("traite", "en_attente"))).first():
+        raise HTTPException(400, "Événement annulé ou en cours d'annulation : promotion impossible.")
     return event
+
+
+PAIEMENT_EN_COURS_MIN = 30   # un seul paiement de boost / pack en cours par événement pendant 30 min
+
+
+def _jours_restants(event) -> int:
+    """Jours entiers jusqu'au début de l'événement (au moins 1)."""
+    if not event.event_date:
+        return 10_000
+    return max(1, math.ceil((event.event_date - datetime.utcnow()).total_seconds() / 86400))
 
 
 # ═════════════════════════════════════════════════════════════════════
@@ -81,7 +98,9 @@ def _check_event_ownership(db: Session, event_id: int, user: User) -> Event:
 # ═════════════════════════════════════════════════════════════════════
 
 @router.post("/organizer/boost/initiate", response_model=BoostInitiateOut)
+@limiter.limit("10/hour", key_func=user_key)
 async def initiate_boost(
+    request: Request,
     data: BoostInitiateIn,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_organizer),
@@ -103,6 +122,20 @@ async def initiate_boost(
     if not pkg_cfg:
         raise HTTPException(400, "Package invalide")
     pkg = {"duration_days": pkg_cfg["days"], "amount_fcfa": pkg_cfg["amount"]}
+
+    # Lot M3 : pas de forfait plus long que l'événement (un boost de 90 jours pour un concert dans
+    # 5 jours faisait payer 85 jours inutiles). Le plus court reste toujours possible.
+    plus_court = min(int(v["days"]) for v in get_pricing(db)["boost"].values())
+    restants = _jours_restants(event)
+    if pkg["duration_days"] > max(plus_court, restants):
+        raise HTTPException(400, "Durée trop longue : l'événement a lieu dans %d jour%s. Choisissez un forfait plus court."
+                            % (restants, "s" if restants > 1 else ""))
+    # Lot M3 : un seul paiement de boost en cours par événement (deux paiements = deux boosts)
+    if db.query(BoostOrder.id).filter(
+            BoostOrder.event_id == event.id, BoostOrder.status == "en_attente_om",
+            BoostOrder.created_at > datetime.utcnow() - timedelta(minutes=PAIEMENT_EN_COURS_MIN)).first():
+        raise HTTPException(409, "Un paiement de boost est déjà en cours pour cet événement. "
+                                 "Finalisez-le ou réessayez dans 30 minutes.")
 
     # Génération order_id avec préfixe BST-
     order_id = f"BST-{uuid.uuid4().hex[:16].upper()}"
@@ -177,6 +210,7 @@ def list_my_boosts(
         for e in db.query(Event.id, Event.title).filter(Event.id.in_(event_ids)).all()
     } if event_ids else {}
 
+    now = datetime.utcnow()
     return [
         BoostOrderOut(
             id=b.id,
@@ -185,7 +219,9 @@ def list_my_boosts(
             package_code=b.package_code,
             duration_days=b.duration_days,
             amount_fcfa=b.amount_fcfa,
-            status=b.status,
+            # Lot M3 : un boost « actif » dont la date de fin est passée s'affiche « Terminé »
+            # (avant : « Actif » à vie dans « Mes campagnes en cours »)
+            status="expire" if b.status == "actif" and b.ends_at and b.ends_at <= now else b.status,
             starts_at=b.starts_at,
             ends_at=b.ends_at,
             created_at=b.created_at,
@@ -195,7 +231,9 @@ def list_my_boosts(
 
 
 @router.post("/organizer/fb-package/request", response_model=FbPackRequestOut)
+@limiter.limit("10/hour", key_func=user_key)
 async def request_fb_package(
+    request: Request,
     data: FbPackRequestIn,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_organizer),
@@ -210,6 +248,13 @@ async def request_fb_package(
     fb_cfg = get_pricing(db, fresh=True)["fb_pack"]
     if data.budget_fb_fcfa < fb_cfg["min_budget"]:
         raise HTTPException(400, f"Budget Facebook minimum : {fb_cfg['min_budget']:,} FCFA".replace(",", " "))
+
+    # Lot M3 : un seul paiement de pack en cours par événement
+    if db.query(FbAdPackage.id).filter(
+            FbAdPackage.event_id == event.id, FbAdPackage.status == "en_attente_om",
+            FbAdPackage.created_at > datetime.utcnow() - timedelta(minutes=PAIEMENT_EN_COURS_MIN)).first():
+        raise HTTPException(409, "Un paiement de Pack Facebook est déjà en cours pour cet événement. "
+                                 "Finalisez-le ou réessayez dans 30 minutes.")
 
     # Calcul marge + total
     margin = int(round(data.budget_fb_fcfa * fb_cfg["margin_pct"] / 100))
@@ -409,6 +454,16 @@ def admin_update_fb_package(
     elif data.action == "cancel":
         if pack.status in ("termine", "annule"):
             raise HTTPException(409, f"Pack déjà en statut '{pack.status}'")
+        # Lot M3 : un pack PAYÉ annulé = remboursement de l'organisateur. Décision de l'admin
+        # seulement, motif obligatoire (affiché à l'organisateur), trace pour le versement.
+        if pack.status in ("paye_attente_cm", "actif"):
+            if current_user.role != "admin":
+                raise HTTPException(403, "Pack déjà payé : seule l'administration peut l'annuler (remboursement).")
+            if not (data.cm_notes or "").strip():
+                raise HTTPException(400, "Motif obligatoire : il est affiché à l'organisateur.")
+            log_security_event(db, "fbpack_cancelled_paid", None, current_user.id,
+                               "Pack FB #%d annulé après paiement : remboursement à verser %d FCFA (organisateur %d)"
+                               % (pack.id, pack.total_paid_fcfa, pack.organizer_id))
         pack.status = "annule"
         pack.ended_at = now
         if data.cm_notes:

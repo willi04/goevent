@@ -218,7 +218,18 @@ def organizer_stats(db: Session = Depends(get_db), current_user: User = Depends(
     }
 
 
-# ── RELEVÉ DE VENTES (lot M2) ───────────────────────────────────
+# ── RELEVÉ DE VENTES (lots M2 CSV, M3 PDF) ──────────────────────
+def _releve(db: Session, event_id: int, user: User):
+    event = db.query(Event).filter(Event.id == event_id, Event.organizer_id == user.id).first()
+    if not event:
+        raise HTTPException(404, "Événement introuvable")
+    annule = db.query(CancellationRequest.id).filter(CancellationRequest.event_id == event.id,
+                                                     CancellationRequest.status == "traite").first() is not None
+    f = finances(db, [event], {event.id} if annule else set())[event.id]
+    nom = re.sub(r"[^A-Za-z0-9]+", "_", event.title or "evenement").strip("_")[:40] or "evenement"
+    return event, f, "releve_%s_%s" % (nom, datetime.utcnow().strftime("%Y%m%d"))
+
+
 @router.get("/organizer/events/{event_id}/statement.csv")
 @limiter.limit("30/hour", key_func=user_key)
 def event_statement(request: Request, event_id: int, db: Session = Depends(get_db),
@@ -226,17 +237,22 @@ def event_statement(request: Request, event_id: int, db: Session = Depends(get_d
     """Relevé CSV d'un de ses événements : récapitulatif (mêmes montants que « Gérer l'événement »)
     et une ligne par billet délivré, sans nom ni numéro d'acheteur."""
     from fastapi.responses import Response
-    event = db.query(Event).filter(Event.id == event_id, Event.organizer_id == current_user.id).first()
-    if not event:
-        raise HTTPException(404, "Événement introuvable")
-    annule = db.query(CancellationRequest.id).filter(CancellationRequest.event_id == event.id,
-                                                     CancellationRequest.status == "traite").first() is not None
-    f = finances(db, [event], {event.id} if annule else set())[event.id]
+    event, f, fichier = _releve(db, event_id, current_user)
     contenu = event_report.releve_csv(db, event, f, current_user.org_name or current_user.full_name or "")
-    nom = re.sub(r"[^A-Za-z0-9]+", "_", event.title or "evenement").strip("_")[:40] or "evenement"
     return Response(contenu.encode("utf-8"), media_type="text/csv; charset=utf-8", headers={
-        "Content-Disposition": 'attachment; filename="releve_%s_%s.csv"' % (nom, datetime.utcnow().strftime("%Y%m%d")),
-        "Cache-Control": "no-store"})
+        "Content-Disposition": 'attachment; filename="%s.csv"' % fichier, "Cache-Control": "no-store"})
+
+
+@router.get("/organizer/events/{event_id}/statement.pdf")
+@limiter.limit("30/hour", key_func=user_key)
+def event_statement_pdf(request: Request, event_id: int, db: Session = Depends(get_db),
+                        current_user: User = Depends(get_current_organizer)):
+    """Même relevé en PDF A4 paysage."""
+    from fastapi.responses import Response
+    event, f, fichier = _releve(db, event_id, current_user)
+    contenu = event_report.releve_pdf(db, event, f, current_user.org_name or current_user.full_name or "")
+    return Response(contenu, media_type="application/pdf", headers={
+        "Content-Disposition": 'attachment; filename="%s.pdf"' % fichier, "Cache-Control": "no-store"})
 
 
 # ── DEMANDE D'ANNULATION ────────────────────────────────────────
@@ -292,7 +308,8 @@ def request_cancellation(request: Request, event_id: int, data: CancelRequestCre
 
 # ── GESTION DES AGENTS (côté organisateur) ──────────────────────
 @router.post("/organizer/create-agent")
-def create_agent(agent: AgentCreate, db: Session = Depends(get_db),
+@limiter.limit("20/hour", key_func=user_key)     # lot M3 : les réponses disent si un numéro a un compte
+def create_agent(request: Request, agent: AgentCreate, db: Session = Depends(get_db),
                  current_user: User = Depends(get_current_organizer)):
     if len(agent.pin_code) != 6 or not agent.pin_code.isdigit():
         raise HTTPException(400, "Le PIN doit être 6 chiffres")
@@ -512,11 +529,17 @@ def reassign_agent(request: Request, agent_id: int, data: AgentReassign, db: Ses
 
 
 @router.delete("/organizer/agents/{agent_id}")
-def delete_agent(agent_id: int, db: Session = Depends(get_db),
+@limiter.limit("30/hour", key_func=user_key)
+def delete_agent(request: Request, agent_id: int, db: Session = Depends(get_db),
                  current_user: User = Depends(get_current_organizer)):
     agent = _my_agents_query(db, current_user).filter(User.id == agent_id).first()
     if not agent:
         raise HTTPException(404, "Agent introuvable")
+    # Lot M3 : même règle que la réaffectation (avant : l'organisateur pouvait supprimer l'agent
+    # d'invitations placé par GoEvent sur son événement privé)
+    ev_agent = db.query(Event).filter(Event.id == agent.agent_event_id).first()
+    if agent.org_name == "GoEvent" or (ev_agent is not None and ev_agent.visibility == "private"):
+        raise HTTPException(409, "Agent d'invitations géré par GoEvent : contactez GoEvent pour le retirer.")
 
     # Historique cash → désactivation (FK tickets.cash_collected_by sans ondelete :
     # le DELETE levait une IntegrityError 500). Même règle que /agent/delete-account.

@@ -11,6 +11,7 @@ Mêmes règles de montants que core/payouts.finances : brut = Payment.base_price
 """
 import csv
 import io
+from html import escape
 from datetime import datetime, timedelta
 
 from sqlalchemy import func, or_
@@ -105,10 +106,6 @@ STATUTS = {"paye": "Valide", "paye_cash": "Valide", "annule": "Annulé",
 def releve_csv(db: Session, event, f: dict, organisateur: str) -> str:
     """Relevé de ventes d'un événement : en-tête récapitulatif puis une ligne par billet délivré
     (payé, gratuit, invitation, annulé). Séparateur « ; » et BOM : ouverture directe dans Excel (fr)."""
-    tickets = (db.query(Ticket).filter(Ticket.event_id == event.id, Ticket.payment_status.in_(tuple(STATUTS)))
-               .order_by(Ticket.purchased_at, Ticket.id).all())
-    pays = {p.ticket_id: p for p in db.query(Payment).filter(
-        Payment.ticket_id.in_([t.id for t in tickets] or [0])).order_by(Payment.id).all()}
     buf = io.StringIO()
     buf.write("\ufeff")
     w = csv.writer(buf, delimiter=";", quoting=csv.QUOTE_MINIMAL, lineterminator="\r\n")
@@ -130,17 +127,85 @@ def releve_csv(db: Session, event, f: dict, organisateur: str) -> str:
     w.writerow([])
     w.writerow(["Billet n°", "Date d'achat", "Commande", "Catégorie", "Type", "Prix du billet (FCFA)",
                 "Commission (FCFA)", "Votre part (FCFA)", "Statut", "Entrée"])
+    for x in _lignes_releve(db, event):
+        w.writerow([x["id"], x["date"], _cellule(x["ref"]), _cellule(x["tier"]), x["type"],
+                    x["brut"], x["commission"], x["part"], x["statut"], x["entree"]])
+    return buf.getvalue()
+
+
+def _pdf_txt(v) -> str:
+    """Polices standard du PDF (WinAnsi) : caractère hors jeu (émoji…) remplacé, pas d'erreur."""
+    s = "" if v is None else str(v)
+    return s.encode("cp1252", "replace").decode("cp1252").replace("\u00a0", " ")
+
+
+def _lignes_releve(db: Session, event):
+    tickets = (db.query(Ticket).filter(Ticket.event_id == event.id, Ticket.payment_status.in_(tuple(STATUTS)))
+               .order_by(Ticket.purchased_at, Ticket.id).all())
+    pays = {p.ticket_id: p for p in db.query(Payment).filter(
+        Payment.ticket_id.in_([t.id for t in tickets] or [0])).order_by(Payment.id).all()}
+    out = []
     for t in tickets:
         p = pays.get(t.id)
         sans = t.payment_method in SANS_PAIEMENT
         brut = 0 if sans or not p else round(float(p.base_price or 0))
         part = 0 if sans or not p else round(float(p.organizer_amount or 0))
-        compte = bool(p and p.status == "completed") and not sans      # compté dans « Votre part »
-        w.writerow([
-            t.id, _local(t.purchased_at), _cellule(t.payment_ref), _cellule(t.tier_name or ""),
-            "Gratuit" if t.payment_method == "gratuit" else "Invitation" if t.payment_method == "courtoisie" else "Payé en ligne",
-            brut, (brut - part) if compte else 0, part if compte else 0,
-            STATUTS.get(t.payment_status, t.payment_status),
-            ("Oui, " + _local(t.used_at)) if t.is_used and t.used_at else ("Oui" if t.is_used else "Non"),
-        ])
+        compte = bool(p and p.status == "completed") and not sans
+        out.append({
+            "id": t.id, "date": _local(t.purchased_at), "ref": t.payment_ref or "", "tier": t.tier_name or "",
+            "type": "Gratuit" if t.payment_method == "gratuit" else "Invitation" if t.payment_method == "courtoisie" else "Payé en ligne",
+            "brut": brut, "commission": (brut - part) if compte else 0, "part": part if compte else 0,
+            "statut": STATUTS.get(t.payment_status, t.payment_status),
+            "entree": ("Oui, " + _local(t.used_at)) if t.is_used and t.used_at else ("Oui" if t.is_used else "Non"),
+        })
+    return out
+
+
+def releve_pdf(db: Session, event, f: dict, organisateur: str) -> bytes:
+    """Lot M3 : même relevé que le CSV, en PDF A4 paysage (à imprimer, à joindre à un litige)."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    nb = lambda n: "{:,}".format(int(n or 0)).replace(",", " ")
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=12 * mm, rightMargin=12 * mm,
+                            topMargin=12 * mm, bottomMargin=12 * mm, title="Relevé de ventes GoEvent")
+    st = getSampleStyleSheet()
+    vert = colors.HexColor("#00502c")
+    h = st["Title"].clone("h", textColor=vert, alignment=0, fontSize=18)
+    petit = st["Normal"].clone("p", fontSize=8, leading=10, textColor=colors.HexColor("#555555"))
+    els = [Paragraph("Relevé de ventes GoEvent", h),
+           # Paragraph lit un balisage XML : un titre « A & B <live> » saisi par l'organisateur est échappé
+           Paragraph(escape(_pdf_txt("%s — %s — %s" % (event.title, _local(event.event_date), event.location or ""))), st["Heading3"]),
+           Paragraph(escape(_pdf_txt("Organisateur : %s · Généré le %s (heure de Bangui)" % (organisateur, _local(datetime.utcnow())))), petit),
+           Spacer(1, 5 * mm)]
+    recap = [["Billets payés", nb(f.get("tickets_paid")), "Ventes (prix des billets)", nb(f.get("gross_fcfa")) + " FCFA"],
+             ["Billets gratuits", nb(f.get("tickets_free")), "Commission GoEvent", nb(f.get("organizer_fee_fcfa")) + " FCFA"],
+             ["Invitations", nb(f.get("tickets_comp")), "Votre part", nb(f.get("net_fcfa")) + " FCFA"],
+             ["", "", "Déjà versé", nb(f.get("paid_out_fcfa")) + " FCFA"],
+             ["", "", "Retrait en cours", nb(f.get("in_progress_fcfa")) + " FCFA"],
+             ["", "", "Disponible au retrait", nb(f.get("available_fcfa")) + " FCFA"]]
+    t = Table(recap, colWidths=[45 * mm, 25 * mm, 55 * mm, 40 * mm], hAlign="LEFT")
+    t.setStyle(TableStyle([("FONTSIZE", (0, 0), (-1, -1), 9), ("ALIGN", (1, 0), (1, -1), "RIGHT"),
+                           ("ALIGN", (3, 0), (3, -1), "RIGHT"), ("FONTNAME", (2, 2), (3, 2), "Helvetica-Bold"),
+                           ("LINEBELOW", (2, 1), (3, 1), 0.5, colors.grey)]))
+    els += [t, Paragraph("Frais de service payés par les acheteurs : non inclus (revenu GoEvent).", petit), Spacer(1, 6 * mm)]
+    rows = [["N°", "Achat", "Commande", "Catégorie", "Type", "Prix", "Commission", "Votre part", "Statut", "Entrée"]]
+    for x in _lignes_releve(db, event):
+        rows.append([str(x["id"]), x["date"], _pdf_txt(x["ref"])[:22], _pdf_txt(x["tier"])[:18], x["type"],
+                     nb(x["brut"]), nb(x["commission"]), nb(x["part"]), _pdf_txt(x["statut"]), x["entree"]])
+    if len(rows) == 1:
+        rows.append(["", "Aucun billet délivré", "", "", "", "", "", "", "", ""])
+    tb = Table(rows, repeatRows=1, colWidths=[14 * mm, 28 * mm, 40 * mm, 30 * mm, 26 * mm, 20 * mm, 22 * mm,
+                                               22 * mm, 40 * mm, 31 * mm])
+    tb.setStyle(TableStyle([("FONTSIZE", (0, 0), (-1, -1), 7.5), ("BACKGROUND", (0, 0), (-1, 0), vert),
+                            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                            ("ALIGN", (5, 1), (7, -1), "RIGHT"),
+                            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f4f6f5")]),
+                            ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#dddddd"))]))
+    els.append(tb)
+    doc.build(els)
     return buf.getvalue()

@@ -669,7 +669,7 @@ async function updatePin() {
          } else {
            corps = `<div class="bg-orange-50/50 rounded-3xl p-6 text-center border border-dashed border-orange-200">
                    <p class="text-sm font-bold text-gray-800">Confirmez le paiement sur votre téléphone pour obtenir votre QR code.</p>
-                   <p class="text-xs text-gray-500 mt-1">Sans confirmation sous 15 minutes, la place est libérée et rien n'est débité.</p>
+                   <p class="text-xs text-gray-500 mt-1">Sans confirmation, la réservation est annulée automatiquement et rien n'est débité.</p>
                  </div>`;
          }
          return `${header}

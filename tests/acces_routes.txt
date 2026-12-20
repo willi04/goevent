@@ -240,6 +240,7 @@ POST    /organizer/events/{event_id}/cancel-request                  organisateu
 GET     /organizer/events/{event_id}/comps                           organisateur
 POST    /organizer/events/{event_id}/comps                           organisateur
 GET     /organizer/events/{event_id}/statement.csv                   organisateur
+GET     /organizer/events/{event_id}/statement.pdf                   organisateur
 GET     /organizer/fb-package/my                                     organisateur
 POST    /organizer/fb-package/request                                organisateur
 POST    /organizer/payout-request                                    organisateur

@@ -890,7 +890,7 @@
                   <label class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
                     1. Sélectionner l'événement
                   </label>
-                  <select id="boost-event-select" class="w-full p-3.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 outline-none font-semibold text-gray-700">
+                  <select id="boost-event-select" data-on-change="majForfaitsBoost()" class="w-full p-3.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 outline-none font-semibold text-gray-700">
                     <option value="">Chargement des événements...</option>
                   </select>
                 </div>
@@ -918,20 +918,11 @@
                       <div class="text-[11px] text-gray-400 mt-1" data-boost-perday="90d">≈ 1 444 / jour</div>
                     </button>
                   </div>
+                  <p id="boost-pkg-note" class="hidden mt-2 text-xs font-medium text-amber-800"></p>
                 </div>
 
-                <!-- Numéro paiement -->
-                <div class="mb-6">
-                  <label class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
-                    3. Numéro Orange Money pour le paiement
-                  </label>
-                  <input
-                    type="text"
-                    id="boost-phone"
-                    placeholder="+236XXXXXXXX"
-                    class="w-full p-3.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 outline-none font-semibold text-gray-900"
-                  />
-                </div>
+                <!-- Lot M3 : le numéro saisi ici n'était pas utilisé (il se saisit sur la page de paiement) -->
+                <p class="mb-6 text-xs text-gray-500">Le numéro Orange Money se saisit sur la page de paiement sécurisée, à l'étape suivante.</p>
 
                 <!-- Récap + Bouton -->
                 <div class="bg-primary/5 border border-primary/20 rounded-2xl p-4 mb-4 hidden" id="boost-recap">
@@ -1043,18 +1034,8 @@
                   </div>
                 </details>
 
-                <!-- Numéro paiement -->
-                <div class="mb-6">
-                  <label class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
-                    4. Numéro Orange Money pour le paiement
-                  </label>
-                  <input
-                    type="text"
-                    id="fbpack-phone"
-                    placeholder="+236XXXXXXXX"
-                    class="w-full p-3.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 outline-none font-semibold text-gray-900"
-                  />
-                </div>
+                <!-- Lot M3 : le numéro saisi ici n'était pas utilisé (il se saisit sur la page de paiement) -->
+                <p class="mb-6 text-xs text-gray-500">Le numéro Orange Money se saisit sur la page de paiement sécurisée, à l'étape suivante.</p>
 
                 <div class="bg-gray-50 border border-gray-200 rounded-xl p-3 mb-4 text-xs text-gray-600">
                   ⏱️ Délai : votre campagne sera lancée sous 24h ouvrables après paiement.
@@ -1221,8 +1202,8 @@
                   <label class="block text-[10px] font-bold text-gray-500 uppercase tracking-widest mb-1">Statut</label>
                   <select id="aud-filter-status" data-on-change="reloadAudience()" class="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 focus:ring-2 focus:ring-primary/20 outline-none">
                     <option value="">Tous (commerciaux)</option>
-                    <option value="paye">Payé OM</option>
-                    <option value="en_attente_om">En attente OM</option>
+                    <option value="paye">Payé</option>
+                    <option value="en_attente_om">Paiement en cours</option>
                   </select>
                 </div>
                 <div>
@@ -1479,7 +1460,7 @@
     
     <script src="bt-api.js?v=2026122001"></script>
     <script src="pwa.js"></script>
-    <script src="/js/organisation_dashboard-1.js?v=2026122002"></script>
+    <script src="/js/organisation_dashboard-1.js?v=2026122003"></script>
     
     <!-- ═══ MODALE DE PARTAGE ═══ -->
     <div id="share-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 items-center justify-center p-4 hidden">

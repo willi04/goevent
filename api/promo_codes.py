@@ -10,12 +10,15 @@ import random
 import string
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.database import get_db
+from core.limiter import limiter
 from core.permissions import get_current_organizer
 from core.security import log_security_event
 
@@ -161,8 +164,12 @@ def create_promo_code(
 
     # Validation event
     event = None
+    if data.tier_name and data.event_id is None:
+        raise HTTPException(400, "Choisissez l'événement de la catégorie.")
     if data.event_id is not None:
         event = _check_event_belongs(db, data.event_id, current_user)
+        if event.event_date and event.event_date < datetime.utcnow():
+            raise HTTPException(400, "L'événement est déjà passé.")
         if data.tier_name:
             _check_tier_exists(event, data.tier_name)
 
@@ -287,6 +294,10 @@ def update_promo_code(
                 f"Ce code a déjà été utilisé. Seuls 'is_active' et 'ends_at' restent modifiables (interdits : {', '.join(sorted(forbidden))})",
             )
 
+    # Lot M3 : même plafond qu'à la création (avant : 500 % accepté en modification)
+    if payload.get("discount_value") is not None and promo.discount_type == "percent" and payload["discount_value"] > 100:
+        raise HTTPException(400, "Une réduction en pourcentage ne peut excéder 100 %.")
+
     if "starts_at" in payload and "ends_at" in payload:
         if payload["starts_at"] and payload["ends_at"] and payload["starts_at"] >= payload["ends_at"]:
             raise HTTPException(400, "La date de début doit être antérieure à la date de fin")
@@ -351,7 +362,9 @@ def delete_promo_code(
 # ═════════════════════════════════════════════════════════════════
 
 @router.post("/promo-codes/validate", response_model=PromoValidateOut)
+@limiter.limit("30/minute")      # lot M3 : route publique, pas de devinette de codes en rafale
 def validate_promo_code(
+    request: Request,
     data: PromoValidateIn,
     db: Session = Depends(get_db),
 ):

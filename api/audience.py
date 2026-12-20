@@ -34,9 +34,10 @@ from schemas.audience import (
 )
 
 from utils.audience import (
-    compute_segments, get_segment_stats,
+    compute_segments, get_segment_stats, SANS_INVITATIONS,
     COMMERCIAL_STATUSES, ABANDONED_STATUSES, CONFIRMED_STATUSES,
 )
+from core.event_report import _cellule, _local
 
 router = APIRouter(tags=["audience"])
 
@@ -100,9 +101,9 @@ def _ticket_to_contact(
     """Sérialise un ticket en AudienceContactOut avec annotation segments."""
     user_segments = list(segments_map.get(ticket.user_id, set()))
 
-    # Récupération du nom du tier depuis ticket_tiers de l'event si applicable
-    categorie = None
-    if ticket.event and ticket.event.ticket_tiers:
+    # Lot M3 : catégorie achetée (Ticket.tier_name) ; repli par prix pour les anciens billets
+    categorie = ticket.tier_name
+    if not categorie and ticket.event and ticket.event.ticket_tiers:
         tiers = ticket.event.ticket_tiers
         if isinstance(tiers, list):
             # Heuristique : on tente de retrouver le tier par prix (cash_amount)
@@ -134,6 +135,14 @@ def _ticket_to_contact(
     )
 
 
+def _tel_tableur(tel) -> str:
+    """« (+236) 72 00 00 00 » : lu comme du texte par Excel (« +23672000000 » devenait 2,37E+10)."""
+    t = "".join(c for c in str(tel or "") if c.isdigit())
+    if t.startswith("236") and len(t) == 11:
+        return "(+236) " + " ".join(t[i:i + 2] for i in range(3, 11, 2))
+    return _cellule(tel or "")
+
+
 # ═════════════════════════════════════════════════════════════════
 # ROUTES
 # ═════════════════════════════════════════════════════════════════
@@ -151,6 +160,7 @@ def audience_stats(
         .join(Event, Event.id == Ticket.event_id)
         .filter(Event.organizer_id == current_user.id)
         .filter(Ticket.payment_status.in_(CONFIRMED_STATUSES))
+        .filter(SANS_INVITATIONS)
         .scalar()
     ) or 0
 
@@ -160,6 +170,7 @@ def audience_stats(
         .join(Event, Event.id == Ticket.event_id)
         .filter(Event.organizer_id == current_user.id)
         .filter(Ticket.payment_status.in_(COMMERCIAL_STATUSES))
+        .filter(SANS_INVITATIONS)
         .scalar()
     ) or 0
 
@@ -291,16 +302,15 @@ def export_audience_csv(
     buffer.write("\ufeff")
 
     # Ligne 1 : mention légale
-    now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
     org_name = current_user.org_name or current_user.full_name or f"Orga #{current_user.id}"
-    buffer.write(
-        f"# Export GoEvent du {now_str} - "
-        f"Reserve a {org_name}. "
-        f"Toute revente ou transfert de cette base est interdit. "
-        f"Telechargement trace.\n"
-    )
-
-    writer = csv.writer(buffer, quoting=csv.QUOTE_MINIMAL)
+    # Lot M3 : séparateur « ; » (Excel en français ouvrait tout dans une seule colonne), mention
+    # légale en première ligne du tableau (avant : ligne « # … » qui décalait l'en-tête), cellules
+    # saisies par des tiers neutralisées (un nom « =HYPERLINK(…) » ne devient pas une formule).
+    writer = csv.writer(buffer, delimiter=";", quoting=csv.QUOTE_MINIMAL, lineterminator="\r\n")
+    writer.writerow([_cellule(
+        f"Export GoEvent du {_local(datetime.utcnow())} (heure de Bangui), réservé à {org_name}. "
+        f"Toute revente ou transmission de cette base à un tiers est interdite. Téléchargement tracé."
+    )])
 
     # Header
     writer.writerow([
@@ -314,16 +324,16 @@ def export_audience_csv(
     for t in tickets:
         contact = _ticket_to_contact(t, segments_map)
         writer.writerow([
-            contact.nom,
-            contact.telephone or "",
-            contact.email or "",
-            contact.event_titre,
-            contact.event_date.strftime("%Y-%m-%d %H:%M") if contact.event_date else "",
-            contact.categorie or "",
+            _cellule(contact.nom),
+            _tel_tableur(contact.telephone),
+            _cellule(contact.email or ""),
+            _cellule(contact.event_titre),
+            _local(contact.event_date),
+            _cellule(contact.categorie or ""),
             int(contact.prix_paye_fcfa),
             contact.statut,
             contact.methode_paiement or "",
-            contact.date_achat.strftime("%Y-%m-%d %H:%M") if contact.date_achat else "",
+            _local(contact.date_achat),
             ",".join(contact.segments),
             contact.ticket_id,
         ])

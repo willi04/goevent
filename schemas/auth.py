@@ -79,13 +79,36 @@ class PinChange(BaseModel):
 
 
 class AgentCreate(BaseModel):
-    full_name: str
+    full_name: str = Field(..., max_length=60)
     phone_number: str
     pin_code: str
     event_id: int
+
+    # Lot M3 : même format que la connexion (+236XXXXXXXX). Avant : « 72000000 » ou « +236236… »
+    # acceptés, l'agent ne pouvait plus se connecter.
+    @validator("phone_number")
+    def phone_rca(cls, v):
+        d = re.sub(r"\D", "", v or "")
+        if d.startswith("00236"):
+            d = d[2:]
+        if len(d) == 8:
+            d = "236" + d
+        if not re.fullmatch(r"236\d{8}", d):
+            raise ValueError("Numéro invalide : 8 chiffres après +236")
+        return "+" + d
+
+    @validator("full_name")
+    def nom_agent(cls, v):
+        v = " ".join((v or "").split())
+        if len(v) < 2:
+            raise ValueError("Nom de l'agent trop court")
+        return v
 
     @validator("pin_code")
     def pin_must_be_6_digits(cls, v):
         if not re.match(r"^\d{6}$", v):
             raise ValueError("Le code PIN doit contenir exactement 6 chiffres")
+        from core.sales import is_trivial_pin
+        if is_trivial_pin(v):
+            raise ValueError("PIN trop simple (ex. 000000, 123456) : choisissez-en un autre")
         return v

@@ -12,6 +12,7 @@ import math
 from datetime import datetime, timedelta
 from typing import Optional
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from utils.locks import lock_event_for_release
@@ -324,6 +325,22 @@ def _rembourser_commande(db, order_id, tickets, by_ticket, event, recu, log_type
                        f"{order_id} : {len(tickets)} remboursement(s) créé(s), {int(recu)} FCFA")
 
 
+def _paiement_tardif_promo(db, nature, order_id, organizer_id, attendu, transaction_amount):
+    """Lot M3 : NGSER confirme un boost / pack déjà clos (échec, abandon) : l'organisateur est débité
+    sans rien recevoir. Avant : « skipped » sans trace. Activation ou remboursement à la main ;
+    une seule trace par commande (les webhooks répétés ne la dupliquent pas)."""
+    from core.security import log_security_event
+    from models.user import SecurityLog
+    deja = db.query(SecurityLog.id).filter(SecurityLog.event_type == "promo_late_payment",
+                                           SecurityLog.details.like("%" + order_id + "%")).first()
+    if not deja:
+        print(f"🚨 process_ngser {nature} : paiement tardif {order_id} sur une commande close → traitement manuel.")
+        log_security_event(db, "promo_late_payment", None, organizer_id,
+                           f"{nature} {order_id} : payé après clôture (reçu {transaction_amount}, attendu {attendu}) : "
+                           f"activer ou rembourser")
+    return {"action": "late_payment_manual", "order_id": order_id}
+
+
 def _process_boost(db, order_id, code, transaction_amount=None):
     boost = (
         db.query(BoostOrder)
@@ -335,6 +352,8 @@ def _process_boost(db, order_id, code, transaction_amount=None):
         return {"action": "no_boost", "order_id": order_id}
 
     if boost.status != "en_attente_om":
+        if code == "1" and boost.status in ("echec_paiement", "expire_abandonne", "expire_sans_preuve"):
+            return _paiement_tardif_promo(db, "BOOST", order_id, boost.organizer_id, boost.amount_fcfa, transaction_amount)
         return {"action": "skipped", "boost_id": boost.id, "current_status": boost.status}
 
     if code == "3":
@@ -358,9 +377,15 @@ def _process_boost(db, order_id, code, transaction_amount=None):
                     "received": recu, "expected": attendu}
 
         now = datetime.utcnow()
+        # Lot M3 : un boost déjà actif sur l'événement → le nouveau commence à sa fin (avant : deux
+        # boosts superposés, la durée du second était perdue)
+        fin_actuelle = db.query(func.max(BoostOrder.ends_at)).filter(
+            BoostOrder.event_id == boost.event_id, BoostOrder.status == "actif",
+            BoostOrder.id != boost.id, BoostOrder.ends_at > now).scalar()
+        debut = max(now, fin_actuelle) if fin_actuelle else now
         boost.status = "actif"
-        boost.starts_at = now
-        boost.ends_at = now + timedelta(days=boost.duration_days)
+        boost.starts_at = debut
+        boost.ends_at = debut + timedelta(days=boost.duration_days)
         db.commit()
         print(f"✅ process_ngser BOOST : boost {boost.id} activé jusqu'au {boost.ends_at}.")
         return {"action": "validated", "boost_id": boost.id}
@@ -379,6 +404,8 @@ def _process_fbpack(db, order_id, code, transaction_amount=None):
         return {"action": "no_fbpack", "order_id": order_id}
 
     if pack.status != "en_attente_om":
+        if code == "1" and pack.status in ("echec_paiement", "expire_abandonne", "expire_sans_preuve"):
+            return _paiement_tardif_promo(db, "FBPACK", order_id, pack.organizer_id, pack.total_paid_fcfa, transaction_amount)
         return {"action": "skipped", "fbpack_id": pack.id, "current_status": pack.status}
 
     if code == "3":

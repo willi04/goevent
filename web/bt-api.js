@@ -1129,46 +1129,10 @@ function btMobileDrawerCompact(opts) {
   );
 }
 
+// Lot M5 : un seul bloc « Besoin d'aide » sur tout le site (tuiles icône + légende, lot M4).
+// Nom conservé : les pages publiques l'appellent au chargement.
 function btMobileDrawerSections() {
-  // Numéro réel = valeur CMS global.contact.whatsapp (cms.js remplace le href) ;
-  // celui-ci ne sert que si le CMS ne répond pas.
-  var supportPhone = "23670066852";
-  var inviteText = encodeURIComponent(
-    "Salut ! Je viens de découvrir GoEvent, la plateforme de billetterie en RCA. " +
-    "Tu peux acheter tes billets en ligne via Orange Money. " +
-    "Découvre : https://goevent.africa"
-  );
-  var row = function (href, icon, color, label, extra) {
-    return '<a href="' + href + '"' + (extra || "") + ' class="flex items-center gap-3 px-2.5 py-2.5 rounded-xl text-sm font-bold text-gray-800 hover:bg-gray-50 transition-colors">' +
-      _btIcon(icon, 20, color) + label + "</a>";
-  };
-  var securityBlock = btAuth.isLogged()
-    ? '<button type="button" data-on-click="btShowSecurity()" class="mt-4 flex items-center justify-center gap-2 w-full h-11 rounded-full text-primary bg-emerald-50 font-extrabold text-sm active:scale-95 transition-all hover:bg-emerald-100">' +
-        _btIcon("verified_user", 20) + "Sécurité du compte</button>"
-    : "";
-  var logoutBlock = btAuth.isLogged()
-    ? '<button type="button" data-on-click="btAuth.logout()" class="mt-4 flex items-center justify-center gap-2 w-full h-11 rounded-full text-red-700 bg-red-50 font-extrabold text-sm active:scale-95 transition-all hover:bg-red-100">' +
-        _btIcon("logout", 20) + "Déconnexion</button>"
-    : "";
-  return (
-    '<p class="text-[11px] font-extrabold tracking-[.12em] uppercase text-gray-500 px-2.5 pb-1.5">Besoin d\'aide ?</p>' +
-    '<div class="space-y-0.5">' +
-      row("centre_aide.html", "help", "#3f4943", "Centre d'aide &amp; FAQ") +
-      row("https://wa.me/" + supportPhone, "chat", "#1a7f45", "Support WhatsApp",
-          ' target="_blank" rel="noopener" data-cms-href="global.contact.whatsapp" data-cms-href-prefix="https://wa.me/"') +
-      row("https://api.whatsapp.com/send?text=" + inviteText, "person_add", "#3f4943", "Inviter un ami", ' target="_blank" rel="noopener"') +
-    "</div>" +
-    securityBlock +
-    logoutBlock +
-    '<div class="mt-4 pt-3 px-2.5 border-t border-gray-100">' +
-      '<div class="flex flex-wrap gap-x-3.5 gap-y-1 text-xs font-bold">' +
-        '<a href="mentions.html" class="text-gray-500 hover:text-primary">Mentions légales</a>' +
-        '<a href="cgu.html" class="text-gray-500 hover:text-primary">CGU</a>' +
-        '<a href="confidentialite.html" class="text-gray-500 hover:text-primary">Confidentialité</a>' +
-      "</div>" +
-      '<p class="text-[11px] text-gray-500 mt-1.5">© 2026 GoEvent SARLU · Bangui</p>' +
-    "</div>"
-  );
+  return btMobileDrawerCompact();
 }
 
 // Helper : échappement HTML basique pour éviter injection via full_name

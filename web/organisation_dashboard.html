@@ -52,25 +52,25 @@
         font-variation-settings: "FILL" 1;
       }
 
-      /* Mobile Drawer Links */
-      .mo-link-drawer {
-        position: relative;
-        padding: 8px 12px;
-        border-radius: 16px;
-        transition: all 0.3s ease;
-      }
+      /* Mobile Drawer Links (lot M5 : présentation des pages publiques) */
       .mo-link-drawer.active {
-        background-color: rgba(0, 80, 44, 0.1);
+        background-color: #e3f4e9;
         color: #00502c;
-        font-weight: 700;
+        font-weight: 800;
       }
-      .mo-link-drawer.active .material-symbols-outlined {
-        color: #00502c;
+      .mo-link-drawer.active .mo-ico {
+        background-color: #9df6b9;
+      }
+      .mo-link-drawer.active .mo-ico .material-symbols-outlined {
+        color: #00210f;
         font-variation-settings: "FILL" 1;
+      }
+      .mo-link-drawer.active .mo-hint {
+        color: #2f6a48;
       }
     </style>
     <script src="auth-guard.js?v=2026112903"></script>
-    <link rel="stylesheet" href="/css/tw-site.css?v=2026122004" />
+    <link rel="stylesheet" href="/css/tw-site.css?v=2026122005" />
   </head>
   <body
     class="bg-gray-50 font-body text-on-surface antialiased pt-14 md:pt-20 flex flex-col min-h-screen"
@@ -107,85 +107,60 @@
       <div class="absolute inset-0" data-on-click="toggleMobileMenu()"></div>
       <div
         id="mobile-drawer"
-        class="absolute right-0 top-0 bottom-0 w-[86%] max-w-[360px] bg-white shadow-2xl transform translate-x-full transition-transform duration-[400ms] ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col"
+        class="absolute right-0 top-0 bottom-0 w-[86%] max-w-[360px] rounded-l-3xl bg-white shadow-2xl transform translate-x-full transition-transform duration-[400ms] ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col"
       >
-       <div class="p-4 border-b border-gray-100 flex items-center gap-3">
-          <div
-            id="mo-avatar"
-            class="w-11 h-11 rounded-full lush-gradient text-white flex items-center justify-center font-bold text-base shadow-inner shrink-0"
-          ></div>
-          <div class="flex-1 min-w-0">
-            <p
-              id="mo-name"
-              class="font-bold text-sm text-gray-900 truncate dyn-user-name"
-            ></p>
-            <p
-              id="mo-org"
-              class="text-[11px] text-gray-500 truncate dyn-org-name"
-            >
-              Organisation
-            </p>
-          </div>
-          <button
-            data-on-click="toggleMobileMenu()"
-            class="p-2 text-gray-500 hover:text-red-500 rounded-full hover:bg-red-50 transition-colors shrink-0"
-          >
-            <span class="material-symbols-outlined">close</span>
+        <!-- Lot M5 : même présentation que le menu des pages publiques (carte utilisateur, tuiles d'icônes) -->
+        <div class="px-4 pt-4 pb-3 border-b border-gray-100 flex items-center gap-3">
+          <button type="button" data-on-click="showSection('settings'); toggleMobileMenu();" aria-label="Mon profil" class="flex items-center gap-3 flex-1 min-w-0 p-3 rounded-2xl bg-primary text-white text-left active:scale-[0.98] transition-transform">
+            <span id="mo-avatar" class="w-10 h-10 shrink-0 rounded-full bg-[#9df6b9] text-[#00210f] flex items-center justify-center font-extrabold text-sm overflow-hidden"></span>
+            <span class="flex-1 min-w-0">
+              <span id="mo-name" class="block font-extrabold text-sm leading-tight truncate dyn-user-name"></span>
+              <span class="flex items-center gap-0.5 text-xs font-bold text-emerald-100 mt-0.5 min-w-0"><span id="mo-org" class="truncate dyn-org-name">Organisation</span><span class="material-symbols-outlined text-[16px] shrink-0">chevron_right</span></span>
+            </span>
+          </button>
+          <button type="button" data-on-click="toggleMobileMenu()" aria-label="Fermer le menu" class="w-11 h-11 shrink-0 rounded-full bg-gray-100 text-gray-700 flex items-center justify-center hover:bg-gray-200 transition-colors">
+            <span class="material-symbols-outlined text-[22px]">close</span>
           </button>
         </div>
 
-        <!-- Lot M4 : un seul défilement (avant : bloc d'aide fixe en bas, sections écrasées et cachées) -->
+        <!-- Un seul défilement (lot M4) -->
         <div class="flex-1 overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <nav class="px-4 pt-3 pb-2 space-y-0.5">
-          <!-- CTA action primaire : créer un événement -->
-          <button
-            data-on-click="showSection('create'); toggleMobileMenu();"
-            class="w-full flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl bg-primary text-white font-bold text-[15px] shadow-lg active:scale-95 transition-transform mb-1"
-          >
-            <span class="material-symbols-outlined">add_circle</span>
-            Créer un événement
+        <nav class="px-4 pt-3 pb-2 space-y-0.5" aria-label="Menu de l'espace">
+          <button type="button" data-on-click="showSection('create'); toggleMobileMenu();" class="w-full h-12 mb-2 flex items-center justify-center gap-2 rounded-full bg-primary text-white font-extrabold text-[15px] shadow-md active:scale-95 transition-transform">
+            <span class="material-symbols-outlined text-[22px]">add_circle</span>Créer un événement
           </button>
-        
-          <!-- ── Bloc Principal ── -->
-          <p class="text-[11px] font-bold uppercase tracking-widest text-gray-400 px-2 pt-3 pb-1">Principal</p>
-          <a href="#" id="mo-link-dash-drawer" data-on-click="showSection('dash'); toggleMobileMenu();" class="mo-link-drawer active flex items-center gap-3.5 px-4 py-3 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
-            <span class="material-symbols-outlined opacity-70">dashboard</span>
-            Vue d'ensemble
+          <a href="#" id="mo-link-dash-drawer" data-on-click="showSection('dash'); toggleMobileMenu();" class="mo-link-drawer active flex items-center gap-3 px-2.5 py-2 rounded-2xl text-gray-800 font-bold hover:bg-gray-50 transition-colors">
+            <span class="mo-ico w-9 h-9 shrink-0 rounded-[10px] bg-gray-100 flex items-center justify-center"><span class="material-symbols-outlined text-[22px] text-[#3f4943]">dashboard</span></span>
+            <span class="flex-1 min-w-0"><span class="block text-[15px] leading-tight">Vue d'ensemble</span><span class="mo-hint block text-xs font-semibold text-gray-500 truncate">Chiffres clés</span></span>
           </a>
-          <a href="#" id="mo-link-events-drawer" data-on-click="showSection('events'); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3.5 px-4 py-3 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
-            <span class="material-symbols-outlined opacity-70">stadium</span>
-            Mes événements
+          <a href="#" id="mo-link-events-drawer" data-on-click="showSection('events'); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3 px-2.5 py-2 rounded-2xl text-gray-800 font-bold hover:bg-gray-50 transition-colors">
+            <span class="mo-ico w-9 h-9 shrink-0 rounded-[10px] bg-gray-100 flex items-center justify-center"><span class="material-symbols-outlined text-[22px] text-[#3f4943]">stadium</span></span>
+            <span class="flex-1 min-w-0"><span class="block text-[15px] leading-tight">Mes événements</span><span class="mo-hint block text-xs font-semibold text-gray-500 truncate">Gérer, modifier, scanner</span></span>
           </a>
-        
-          <!-- ── Bloc Business ── -->
-          <p class="text-[11px] font-bold uppercase tracking-widest text-gray-400 px-2 pt-3 pb-1 border-t border-gray-100 mt-2">Business</p>
-          <a href="#" id="mo-link-finance-drawer" data-on-click="showSection('finance'); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3.5 px-4 py-3 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
-            <span class="material-symbols-outlined opacity-70">account_balance_wallet</span>
-            Finances & Retraits
+          <div class="my-1.5 mx-2.5 border-t border-gray-100"></div>
+          <a href="#" id="mo-link-finance-drawer" data-on-click="showSection('finance'); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3 px-2.5 py-2 rounded-2xl text-gray-800 font-bold hover:bg-gray-50 transition-colors">
+            <span class="mo-ico w-9 h-9 shrink-0 rounded-[10px] bg-gray-100 flex items-center justify-center"><span class="material-symbols-outlined text-[22px] text-[#3f4943]">account_balance_wallet</span></span>
+            <span class="flex-1 min-w-0"><span class="block text-[15px] leading-tight">Finances &amp; retraits</span><span class="mo-hint block text-xs font-semibold text-gray-500 truncate">Solde et versements</span></span>
           </a>
-          <a href="#" id="mo-link-promotion-drawer" data-on-click="showSection('promotion'); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3.5 px-4 py-3 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
-            <span class="material-symbols-outlined opacity-70">rocket_launch</span>
-            Promotion
+          <a href="#" id="mo-link-promotion-drawer" data-on-click="showSection('promotion'); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3 px-2.5 py-2 rounded-2xl text-gray-800 font-bold hover:bg-gray-50 transition-colors">
+            <span class="mo-ico w-9 h-9 shrink-0 rounded-[10px] bg-gray-100 flex items-center justify-center"><span class="material-symbols-outlined text-[22px] text-[#3f4943]">rocket_launch</span></span>
+            <span class="flex-1 min-w-0"><span class="block text-[15px] leading-tight">Promotion</span><span class="mo-hint block text-xs font-semibold text-gray-500 truncate">Boost, codes promo, Facebook</span></span>
           </a>
-          <!-- Lot M1 : « Abonnés » retiré du menu tant que la section n'existe pas (« Bientôt disponible ») -->
-          <a href="#" id="mo-link-audience-drawer" data-on-click="showSection('audience'); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3.5 px-4 py-3 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
-            <span class="material-symbols-outlined opacity-70">groups_2</span>
-            Audience
+          <a href="#" id="mo-link-audience-drawer" data-on-click="showSection('audience'); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3 px-2.5 py-2 rounded-2xl text-gray-800 font-bold hover:bg-gray-50 transition-colors">
+            <span class="mo-ico w-9 h-9 shrink-0 rounded-[10px] bg-gray-100 flex items-center justify-center"><span class="material-symbols-outlined text-[22px] text-[#3f4943]">groups_2</span></span>
+            <span class="flex-1 min-w-0"><span class="block text-[15px] leading-tight">Audience</span><span class="mo-hint block text-xs font-semibold text-gray-500 truncate">Vos acheteurs</span></span>
           </a>
-        
-          <!-- ── Bloc Configuration ── -->
-          <p class="text-[11px] font-bold uppercase tracking-widest text-gray-400 px-2 pt-3 pb-1 border-t border-gray-100 mt-2">Configuration</p>
-          <a href="#" id="mo-link-team-drawer" data-on-click="showSection('team'); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3.5 px-4 py-3 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
-            <span class="material-symbols-outlined opacity-70">badge</span>
-            Mon équipe
+          <div class="my-1.5 mx-2.5 border-t border-gray-100"></div>
+          <a href="#" id="mo-link-team-drawer" data-on-click="showSection('team'); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3 px-2.5 py-2 rounded-2xl text-gray-800 font-bold hover:bg-gray-50 transition-colors">
+            <span class="mo-ico w-9 h-9 shrink-0 rounded-[10px] bg-gray-100 flex items-center justify-center"><span class="material-symbols-outlined text-[22px] text-[#3f4943]">badge</span></span>
+            <span class="flex-1 min-w-0"><span class="block text-[15px] leading-tight">Mon équipe</span><span class="mo-hint block text-xs font-semibold text-gray-500 truncate">Agents de contrôle</span></span>
           </a>
-          <a href="#" id="mo-link-settings-drawer" data-on-click="showSection('settings'); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3.5 px-4 py-3 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
-            <span class="material-symbols-outlined opacity-70">settings</span>
-            Paramètres
+          <a href="#" id="mo-link-settings-drawer" data-on-click="showSection('settings'); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3 px-2.5 py-2 rounded-2xl text-gray-800 font-bold hover:bg-gray-50 transition-colors">
+            <span class="mo-ico w-9 h-9 shrink-0 rounded-[10px] bg-gray-100 flex items-center justify-center"><span class="material-symbols-outlined text-[22px] text-[#3f4943]">settings</span></span>
+            <span class="flex-1 min-w-0"><span class="block text-[15px] leading-tight">Paramètres</span><span class="mo-hint block text-xs font-semibold text-gray-500 truncate">Profil, organisation, sécurité</span></span>
           </a>
         </nav>
-
-        <!-- Sections drawer (Aide + Support WhatsApp + Inviter un ami) -->
+        <!-- Sections drawer (Aide + Support + Inviter) -->
         <div id="mobile-drawer-sections" class="px-4 pt-3 pb-2 border-t border-gray-100"></div>
         </div>
       </div>
@@ -1461,7 +1436,7 @@
     <!-- ✅ BOTTOM NAV MOBILE (md:hidden gérée dans la fonction) -->
     <div id="bottom-nav-mobile"></div>
     
-    <script src="bt-api.js?v=2026122004"></script>
+    <script src="bt-api.js?v=2026122005"></script>
     <script src="pwa.js"></script>
     <script src="/js/organisation_dashboard-1.js?v=2026122004"></script>
     

@@ -520,6 +520,33 @@
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { if (el._topbarLayout === layout) layout(); });
     var place = function () { topbarShift(bar.getBoundingClientRect().height); };
     place();
+    // Lot M6 : l'en-tête est redessiné après la connexion (bt-api.js, _btRerender) : le nouvel
+    // élément repartait à top:0, sous le bandeau qui le cachait. On replace à chaque changement
+    // d'enfants de <body> ou de #navbar (attributs ignorés : pas de boucle sur nos propres styles).
+    if (!el._topbarObs && window.MutationObserver) {
+      var tick = null;
+      el._topbarObs = new MutationObserver(function () {
+        if (tick) return;
+        tick = (window.requestAnimationFrame || setTimeout)(function () {
+          tick = null;
+          var cur = document.getElementById("goevent-topbar");
+          topbarShift(cur ? cur.getBoundingClientRect().height : 0);
+        });
+      });
+      el._topbarObs.observe(document.body, { childList: true });
+      var navEl = document.getElementById("navbar");
+      if (navEl) el._topbarObs.observe(navEl, { childList: true, subtree: true });
+      // Bandeau affiché tout de suite depuis le cache alors que la feuille de style n'est pas encore
+      // chargée (réseau mobile lent) : l'en-tête n'est pas encore « fixed », donc pas décalé. On
+      // replace une fois la page et les polices chargées.
+      var replacer = function () {
+        var cur = document.getElementById("goevent-topbar");
+        topbarShift(cur ? cur.getBoundingClientRect().height : 0);
+      };
+      if (document.readyState !== "complete") window.addEventListener("load", replacer, { once: true });
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(replacer);
+      setTimeout(replacer, 1500);
+    }
     if (!el._topbarResize) {
       el._topbarResize = true;
       var t = null;

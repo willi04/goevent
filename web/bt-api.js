@@ -1092,6 +1092,43 @@ function btMobileAuthSection() {
 }
 
 // ── DRAWER MOBILE : SECTIONS DU BAS (aide, support, inviter, déconnexion, légal) ─
+// Lot M4 : bloc compact des tableaux de bord (menu mobile) : aide, WhatsApp, inviter, sécurité en
+// tuiles icône + légende courte sur une ligne ; « Déconnexion » reste un bouton en toutes lettres.
+// opts.legendes === false : icônes seules (libellé en aria-label / title).
+function btMobileDrawerCompact(opts) {
+  opts = opts || {};
+  var legendes = opts.legendes !== false;
+  var supportPhone = "23670066852";
+  var inviteText = encodeURIComponent(
+    "Salut ! Je viens de découvrir GoEvent, la plateforme de billetterie en RCA. " +
+    "Tu peux acheter tes billets en ligne via Orange Money. Découvre : https://goevent.africa");
+  var tuile = function (tag, attrs, icon, color, label) {
+    return "<" + tag + " " + attrs + ' aria-label="' + label + '" title="' + label + '" class="flex flex-col items-center gap-1 rounded-2xl ' +
+      (legendes ? "py-2.5 px-1" : "py-3") + ' bg-gray-50 hover:bg-gray-100 active:scale-95 transition-all text-gray-800">' +
+      _btIcon(icon, 22, color) + (legendes ? '<span class="text-[11px] font-bold leading-tight text-center">' + label + "</span>" : "") +
+      "</" + tag + ">";
+  };
+  var connecte = btAuth.isLogged();
+  var tuiles = [
+    tuile("a", 'href="centre_aide.html"', "help", "#3f4943", "Aide"),
+    tuile("a", 'href="https://wa.me/' + supportPhone + '" target="_blank" rel="noopener" data-cms-href="global.contact.whatsapp" data-cms-href-prefix="https://wa.me/"', "chat", "#1a7f45", "WhatsApp"),
+    tuile("a", 'href="https://api.whatsapp.com/send?text=' + inviteText + '" target="_blank" rel="noopener"', "person_add", "#3f4943", "Inviter"),
+  ];
+  if (connecte) tuiles.push(tuile("button", 'type="button" data-on-click="btShowSecurity()"', "verified_user", "#00502c", "Sécurité"));
+  return (
+    '<p class="text-[11px] font-extrabold tracking-[.12em] uppercase text-gray-500 px-1 pb-2">Besoin d\'aide ?</p>' +
+    '<div class="grid ' + (tuiles.length === 4 ? "grid-cols-4" : "grid-cols-3") + ' gap-2">' + tuiles.join("") + "</div>" +
+    (connecte ? '<button type="button" data-on-click="btAuth.logout()" class="mt-3 flex items-center justify-center gap-2 w-full h-11 rounded-full text-red-700 bg-red-50 font-extrabold text-sm active:scale-95 transition-all hover:bg-red-100">' +
+      _btIcon("logout", 20) + "Déconnexion</button>" : "") +
+    '<div class="mt-3 pt-3 px-1 border-t border-gray-100 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold text-gray-500">' +
+      '<a href="mentions.html" class="hover:text-primary">Mentions légales</a>' +
+      '<a href="cgu.html" class="hover:text-primary">CGU</a>' +
+      '<a href="confidentialite.html" class="hover:text-primary">Confidentialité</a>' +
+      '<span class="font-medium">© 2026 GoEvent SARLU</span>' +
+    "</div>"
+  );
+}
+
 function btMobileDrawerSections() {
   // Numéro réel = valeur CMS global.contact.whatsapp (cms.js remplace le href) ;
   // celui-ci ne sert que si le CMS ne répond pas.

@@ -18,7 +18,7 @@
    // Sections drawer (Aide + Support WhatsApp + Inviter)
    var drawerSectionsEl = document.getElementById("mobile-drawer-sections");
    if (drawerSectionsEl && typeof btMobileDrawerSections === "function") {
-     drawerSectionsEl.innerHTML = btMobileDrawerSections();
+     drawerSectionsEl.innerHTML = (typeof btMobileDrawerCompact === "function" ? btMobileDrawerCompact() : btMobileDrawerSections());
    }
    // Bottom nav mobile (composant centralisé bt-api.js)
    if (typeof btMobileBottomNav === "function") {
@@ -93,12 +93,14 @@
    const drawer = document.getElementById("mobile-drawer");
 
    if (menu.classList.contains("hidden")) {
+     document.documentElement.classList.add("overflow-hidden");   // lot M4 : la page ne défile plus sous le menu
      menu.classList.remove("hidden");
      setTimeout(() => {
        menu.classList.remove("opacity-0");
        drawer.classList.remove("translate-x-full");
      }, 10);
    } else {
+     document.documentElement.classList.remove("overflow-hidden");
      menu.classList.add("opacity-0");
      drawer.classList.add("translate-x-full");
      setTimeout(() => {

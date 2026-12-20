@@ -69,7 +69,7 @@
       }
     </style>
     <script src="auth-guard.js?v=2026112903"></script>
-    <link rel="stylesheet" href="/css/tw-site.css?v=2026122001" />
+    <link rel="stylesheet" href="/css/tw-site.css?v=2026122004" />
   </head>
   <body
     class="bg-gray-50 font-body text-on-surface antialiased pt-14 md:pt-20 flex flex-col min-h-screen overflow-x-hidden"
@@ -106,7 +106,7 @@
       <div class="absolute inset-0" data-on-click="toggleMobileMenu()"></div>
       <div
         id="mobile-drawer"
-        class="absolute right-0 top-0 bottom-0 w-[50%] max-w-sm min-w-[280px] bg-white shadow-2xl transform translate-x-full transition-transform duration-300 flex flex-col"
+        class="absolute right-0 top-0 bottom-0 w-[86%] max-w-[360px] bg-white shadow-2xl transform translate-x-full transition-transform duration-300 flex flex-col"
       >
         <div class="p-4 border-b border-gray-100 flex items-center gap-3">
           <div
@@ -128,11 +128,13 @@
           </button>
         </div>
 
-        <nav class="p-4 flex-1 overflow-y-auto space-y-2">
+        <!-- Lot M4 : un seul défilement (avant : bloc d'aide fixe en bas, sections écrasées et cachées) -->
+        <div class="flex-1 overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <nav class="px-4 pt-3 pb-2 space-y-0.5">
           <!-- CTA action primaire fan : découvrir de nouveaux événements -->
           <a
             href="index.html"
-            class="w-full flex items-center justify-center gap-2 p-4 rounded-2xl bg-primary text-white font-bold text-[15px] shadow-lg active:scale-95 transition-transform mb-2"
+            class="w-full flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl bg-primary text-white font-bold text-[15px] shadow-lg active:scale-95 transition-transform mb-1"
           >
             <span class="material-symbols-outlined">explore</span>
             Découvrir des événements
@@ -140,36 +142,37 @@
         
           <!-- ── Bloc Mes accès ── -->
           <p class="text-[11px] font-bold uppercase tracking-widest text-gray-400 px-2 pt-3 pb-1">Mes accès</p>
-          <a href="#" id="mo-link-dash-drawer" data-on-click="showSection('dash'); toggleMobileMenu();" class="mo-link-drawer active flex items-center gap-3.5 p-4 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
+          <a href="#" id="mo-link-dash-drawer" data-on-click="showSection('dash'); toggleMobileMenu();" class="mo-link-drawer active flex items-center gap-3.5 px-4 py-3 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
             <span class="material-symbols-outlined opacity-70">dashboard</span>
             Tableau de bord
           </a>
-          <a href="#" id="mo-link-tickets-drawer" data-on-click="showSection('tickets'); chargerMesBillets(); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3.5 p-4 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
+          <a href="#" id="mo-link-tickets-drawer" data-on-click="showSection('tickets'); chargerMesBillets(); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3.5 px-4 py-3 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
             <span class="material-symbols-outlined opacity-70">confirmation_number</span>
-            Mes Billets
+            Mes billets
           </a>
-          <a href="#" id="mo-link-favorites-drawer" data-on-click="btShowFavorites(); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3.5 p-4 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
+          <a href="#" id="mo-link-favorites-drawer" data-on-click="btShowFavorites(); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3.5 px-4 py-3 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
             <span class="material-symbols-outlined opacity-70">favorite</span>
             Favoris
           </a>
-          <a href="#" id="mo-link-payment-drawer" data-on-click="showSection('payment'); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3.5 p-4 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
+          <a href="#" id="mo-link-payment-drawer" data-on-click="showSection('payment'); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3.5 px-4 py-3 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
             <span class="material-symbols-outlined opacity-70">payments</span>
             Paiements
           </a>
         
           <!-- ── Bloc Configuration ── -->
-          <p class="text-[11px] font-bold uppercase tracking-widest text-gray-400 px-2 pt-4 pb-1 border-t border-gray-100 mt-3">Configuration</p>
-          <a href="#" id="mo-link-settings-drawer" data-on-click="showSection('settings'); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3.5 p-4 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
+          <p class="text-[11px] font-bold uppercase tracking-widest text-gray-400 px-2 pt-3 pb-1 border-t border-gray-100 mt-2">Configuration</p>
+          <a href="#" id="mo-link-settings-drawer" data-on-click="showSection('settings'); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3.5 px-4 py-3 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
             <span class="material-symbols-outlined opacity-70">settings</span>
             Paramètres
           </a>
-          <a href="#" data-on-click="btShowFeedback(); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3.5 p-4 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
+          <a href="#" data-on-click="btShowFeedback(); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3.5 px-4 py-3 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
             <span class="material-symbols-outlined opacity-70">star</span>
             Noter l'app
           </a>
         </nav>
         <!-- Sections drawer (Aide + Support + Inviter) -->
-        <div id="mobile-drawer-sections" class="px-4 pt-4 border-t border-gray-100"></div>
+        <div id="mobile-drawer-sections" class="px-4 pt-3 pb-2 border-t border-gray-100"></div>
+        </div>
       </div>
     </div>
 
@@ -212,7 +215,7 @@
             "
           >
             <span class="material-symbols-outlined">confirmation_number</span
-            >Mes Billets
+            >Mes billets
           </button>
           <button
             class="sb-link"
@@ -402,7 +405,7 @@
             <h2
               class="text-2xl font-extrabold font-headline mb-6 text-gray-900"
             >
-              Mes Billets & QR Codes
+              Mes billets & QR codes
             </h2>
             <div id="tickets-container" class="max-w-2xl space-y-4">
               <p class="text-gray-500 text-sm text-center py-8">
@@ -629,9 +632,9 @@
     <!-- ✅ BOTTOM NAV MOBILE (md:hidden gérée dans la fonction) -->
     <div id="bottom-nav-mobile"></div>
     
-    <script src="bt-api.js?v=2026122001"></script>
+    <script src="bt-api.js?v=2026122004"></script>
     <script src="pwa.js"></script>
-    <script src="/js/user_dashboard-1.js?v=2026122003"></script>
+    <script src="/js/user_dashboard-1.js?v=2026122004"></script>
       <!-- Contenu éditable depuis le back-office (après bt-api.js : réutilise BT_API) -->
     <script src="cms.js?v=2026112908" defer></script>
 </body>

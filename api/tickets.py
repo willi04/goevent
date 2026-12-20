@@ -260,7 +260,7 @@ def reserve_free_ticket(request: Request,
         background_tasks.add_task(
             envoyer_billet_email,
             email_client=adresse_billets(current_user),
-            nom_client=current_user.full_name or "Client",
+            nom_client=current_user.full_name or "",
             ticket=new_ticket,
             event=event,
             amount=0,

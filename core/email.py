@@ -33,10 +33,12 @@ _BILLET_HTML = """
     <body style="font-family: 'Arial', sans-serif; background-color: #f4f4f4; padding: 20px; text-align: center;">
         <div style="background-color: #ffffff; max-width: 450px; margin: 0 auto; padding: 30px; border-radius: 20px; border: 1px solid #e2e2e2; box-shadow: 0 10px 25px rgba(0,0,0,0.05);">
             <h2 style="color: #00502c; font-size: 24px; margin-bottom: 5px;">GoEvent</h2>
-            <p style="color: #888; font-size: 12px; text-transform: uppercase; letter-spacing: 2px;">Reçu de paiement</p>
+            <p style="color: #888; font-size: 12px; text-transform: uppercase; letter-spacing: 2px;">{entete}</p>
 
             <h3 style="color: #1a1c1c; font-size: 20px; margin-top: 20px;">{title}</h3>
+            {date_ligne}
             <p style="color: #666; margin: 5px 0;">📍 {location}</p>
+            {details}
             <p style="color: #00502c; font-weight: bold; font-size: 18px; margin: 15px 0;">{label_prix}</p>
 
             <hr style="border: none; border-top: 2px dashed #e2e2e2; margin: 25px 0;">
@@ -64,32 +66,71 @@ def _lien_billet(t):
     return f"https://goevent.africa/ticket_view.html?qr_hash={t.qr_hash}"
 
 
-def construire_billet_email(email_client, ticket, event, amount, tickets=None):
+def _date_billet(event) -> str:
+    """« samedi 14 novembre 2026 à 16h00 » (heure de Bangui), vide si inconnue."""
+    from core.invitations import fmt_date_fr
+    try:
+        return fmt_date_fr(getattr(event, "event_date", None))
+    except Exception:
+        return ""
+
+
+def construire_billet_email(email_client, ticket, event, amount, tickets=None, nom_client=None):
     """Message MIME du billet (séparé de l'envoi pour être testable).
     Commande de N billets (lot 5.5) : QR du 1er billet + un lien par billet,
-    à transmettre aux personnes concernées."""
+    à transmettre aux personnes concernées.
+    Structure : related[ alternative[texte, html], QR ] (la version texte aide la délivrabilité)."""
     tickets = list(tickets or [ticket])
     n = len(tickets)
     msg = nouveau_message(email_client, f"🎟️ Confirmation & Billet{'s' if n > 1 else ''} : {event.title}" + (f" ({n} billets)" if n > 1 else ""), "related")
     lien_magique = _lien_billet(ticket)
-    label_prix = "🎟️ ENTRÉE GRATUITE" if amount <= 0 else f"💰 Montant : {amount} FCFA"
+    gratuit = amount <= 0
+    label_prix = "🎟️ ENTRÉE GRATUITE" if gratuit else f"💰 Montant payé : {amount} FCFA"
     if n > 1:
         label_prix += f" · {n} billets"
     id_court = ticket.qr_hash[:8].upper() if ticket.qr_hash else ""
+    date = _date_billet(event)
+    nom = " ".join(str(nom_client or "").split())
+    categorie = getattr(ticket, "tier_name", None) if n == 1 else None
+    details = ""
+    if nom or categorie:
+        morceaux = ([f"Au nom de : <b>{_esc(nom)}</b>"] if nom else []) + ([f"Catégorie : <b>{_esc(categorie)}</b>"] if categorie else [])
+        details = '<p style="color: #666; font-size: 13px; margin: 5px 0;">' + " · ".join(morceaux) + "</p>"
     autres = ""
     if n > 1:
-        lignes = "".join(
-            f'<p style="margin:6px 0;"><a href="{_lien_billet(t)}" style="color:#00502c;font-weight:bold;">🎫 Billet {i} sur {n}</a></p>'
-            for i, t in enumerate(tickets, 1))
+        def ligne(i, t):
+            cat = getattr(t, "tier_name", None)
+            return (f'<p style="margin:6px 0;"><a href="{_lien_billet(t)}" style="color:#00502c;font-weight:bold;">🎫 Billet {i} sur {n}'
+                    + (f" · {_esc(cat)}" if cat else "") + "</a></p>")
+        lignes = "".join(ligne(i, t) for i, t in enumerate(tickets, 1))
         autres = ('<div style="background:#f0fdf4;border-radius:12px;padding:12px;margin-top:20px;text-align:left;">'
                   '<p style="color:#00502c;font-size:12px;font-weight:bold;margin:0 0 6px 0;">Vos billets — un lien par personne :</p>'
                   + lignes +
                   '<p style="color:#666;font-size:11px;margin:8px 0 0 0;">Chaque lien est un billet unique : envoyez-le à la personne concernée '
                   '(ou depuis « Mes billets » sur goevent.africa).</p></div>')
-    html_body = _BILLET_HTML.format(title=_esc(event.title), location=_esc(event.location),
-                                    label_prix=label_prix, id_court=id_court, lien_magique=lien_magique,
-                                    autres_billets=autres)
-    msg.attach(MIMEText(html_body, "html"))
+    html_body = _BILLET_HTML.format(
+        title=_esc(event.title), location=_esc(event.location), label_prix=label_prix, id_court=id_court,
+        lien_magique=lien_magique, autres_billets=autres, entete="Billet gratuit" if gratuit else "Reçu de paiement",
+        date_ligne=(f'<p style="color: #1a1c1c; font-weight: bold; margin: 5px 0;">📅 {_esc(date)}</p>' if date else ""),
+        details=details)
+    texte = [f"GoEvent — {'Billet gratuit' if gratuit else 'Reçu de paiement'}", "", str(event.title or "")]
+    if date:
+        texte.append(f"Date : {date}")
+    texte.append(f"Lieu : {event.location or ''}")
+    if nom:
+        texte.append(f"Au nom de : {nom}")
+    if categorie:
+        texte.append(f"Catégorie : {categorie}")
+    texte.append("Entrée gratuite" if gratuit else f"Montant payé : {amount} FCFA")
+    texte += ["", "Votre billet : " + lien_magique]
+    if n > 1:
+        texte += ["", "Un lien par personne :"] + [f"Billet {i} sur {n} : {_lien_billet(t)}" for i, t in enumerate(tickets, 1)]
+    texte += ["", "Présentez le QR code à l'entrée. Faites-en une capture d'écran au cas où vous n'auriez pas de réseau.",
+              "Conservez cet e-mail : il est votre preuve de billet."]
+    corps = MIMEMultipart("alternative")
+    corps.attach(MIMEText("\n".join(texte), "plain", "utf-8"))
+    corps.attach(MIMEText(html_body, "html", "utf-8"))
+    msg.attach(corps)
     img = MIMEImage(qr_png(ticket.qr_hash), "png")
     img.add_header("Content-ID", "<qr-billet>")
     img.add_header("Content-Disposition", "inline", filename="billet-qr.png")
@@ -103,7 +144,7 @@ def _esc(s):
 
 def envoyer_billet_email(email_client, nom_client, ticket, event, amount, tickets=None):
 
-    msg = construire_billet_email(email_client, ticket, event, amount, tickets=tickets)
+    msg = construire_billet_email(email_client, ticket, event, amount, tickets=tickets, nom_client=nom_client)
 
     envoyer(msg, "billet")
 

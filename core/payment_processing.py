@@ -208,25 +208,7 @@ def _process_ticket(db, order_id, code, transaction_amount=None):
         db.commit()
         print(f"✅ process_ngser : {len(pending)} billet(s) validé(s) ({order_id}).")
 
-        try:
-            from core.email import envoyer_billet_email
-            user = db.query(User).filter(User.id == pending[0].user_id).first()
-            event = db.query(Event).filter(Event.id == pending[0].event_id).first()
-            from core.email_verification import adresse_billets
-            dest = adresse_billets(user)     # lot V : confirmée, sinon en attente (achat jamais bloqué)
-            if dest and event:
-                amount = sum(float(p.amount or 0) for p in payments)
-                envoyer_billet_email(
-                    email_client=dest,
-                    nom_client=user.full_name or "Client",
-                    ticket=pending[0],
-                    event=event,
-                    amount=int(amount),
-                    tickets=pending,
-                )
-        except Exception as e:
-            print(f"⚠️ Envoi email billet échoué (non bloquant) : {e}")
-
+        _envoyer_billets(db, pending, payments)
         return {"action": "validated", "ticket_id": ids[0], "ticket_ids": ids}
 
     if code in ("0", "2", "4", "5", "6"):
@@ -237,6 +219,30 @@ def _process_ticket(db, order_id, code, transaction_amount=None):
         return {"action": "failed", "code": code}
 
     return {"action": "pending", "code": code}
+
+def _envoyer_billets(db, tickets, payments):
+    """E-mail des billets payés (validation normale ou paiement tardif réactivé). Jamais bloquant :
+    un échec SMTP est journalisé et relancé par core/mailer ; le billet reste dans « Mes billets »."""
+    try:
+        from core.email import envoyer_billet_email
+        from core.email_verification import adresse_billets
+        user = db.query(User).filter(User.id == tickets[0].user_id).first()
+        event = db.query(Event).filter(Event.id == tickets[0].event_id).first()
+        dest = adresse_billets(user)     # lot V : confirmée, sinon en attente (achat jamais bloqué)
+        if dest and event:
+            ids = {t.id for t in tickets}
+            amount = sum(float(p.amount or 0) for p in payments if p.ticket_id in ids)
+            envoyer_billet_email(
+                email_client=dest,
+                nom_client=user.full_name or "",
+                ticket=tickets[0],
+                event=event,
+                amount=int(amount),
+                tickets=tickets,
+            )
+    except Exception as e:
+        print(f"⚠️ Envoi email billet échoué (non bloquant) : {type(e).__name__}: {e}")
+
 
 def _process_late_ticket(db, order_id, released, transaction_amount):
     """Succès NGSER sur une commande DÉJÀ libérée (abandon, échec, délai) : le fan est débité.
@@ -276,6 +282,7 @@ def _process_late_ticket(db, order_id, released, transaction_amount):
         log_security_event(db, "late_payment_reinstated", None, released[0].user_id,
                            f"{order_id} : {n} billet(s) réactivé(s), {int(recu)} FCFA")
         print(f"✅⏰ process_ngser : paiement tardif {order_id} → {n} billet(s) réactivé(s).")
+        _envoyer_billets(db, released, payments)     # le fan n'avait reçu aucun billet
         return {"action": "late_reinstated", "ticket_ids": ids}
 
     _rembourser_commande(db, order_id, released, by_ticket, event, recu, "late_payment_refund",

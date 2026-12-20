@@ -132,3 +132,27 @@ def test_purge_du_journal(smtp_configure):
     assert mailer.purger_journal(db) >= 1
     db.close()
     assert not lignes(d)
+
+
+def test_billet_complet_date_nom_categorie_et_texte(smtp_configure):
+    from types import SimpleNamespace
+    from core.email import construire_billet_email
+    t1 = SimpleNamespace(qr_hash="a" * 32, tier_name="VIP")
+    t2 = SimpleNamespace(qr_hash="b" * 32, tier_name="Standard")
+    ev = SimpleNamespace(title="Concert <Test>", location="Bangui", event_date=datetime(2027, 1, 16, 15, 0))
+    msg = construire_billet_email(dest(), t1, ev, 10700, nom_client="Awa <b>K</b>")
+    html = msg.get_payload()[0].get_payload()[1].get_payload(decode=True).decode()
+    texte = msg.get_payload()[0].get_payload()[0].get_payload(decode=True).decode()
+    assert "samedi 16 janvier 2027 à 16h00" in html and "samedi 16 janvier 2027 à 16h00" in texte   # heure de Bangui
+    assert "Awa &lt;b&gt;K&lt;/b&gt;" in html and "<b>K</b>" not in html                          # nom échappé
+    assert "Catégorie : <b>VIP</b>" in html and "Reçu de paiement" in html
+    assert "Concert &lt;Test&gt;" in html and "ticket_view.html?qr_hash=" + "a" * 32 in texte
+    assert msg.get_payload()[1].get_content_type() == "image/png"
+    # Commande de 2 billets : une catégorie par lien, pas de catégorie unique en tête
+    msg2 = construire_billet_email(dest(), t1, ev, 0, tickets=[t1, t2])
+    html2 = msg2.get_payload()[0].get_payload()[1].get_payload(decode=True).decode()
+    assert "Billet 2 sur 2 · Standard" in html2 and "Catégorie :" not in html2 and "Billet gratuit" in html2
+    # Sans date ni nom (anciens appels) : pas de ligne vide
+    msg3 = construire_billet_email(dest(), SimpleNamespace(qr_hash="c" * 32), SimpleNamespace(title="X", location="Y"), 500)
+    html3 = msg3.get_payload()[0].get_payload()[1].get_payload(decode=True).decode()
+    assert "📅" not in html3 and "Au nom de" not in html3

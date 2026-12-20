@@ -217,12 +217,16 @@ def test_boost_et_retrait_sans_montant_fail_closed():
 
 # ── C. Paiement tardif ──────────────────────────────────────────
 def test_paiement_tardif_reactive_si_places():
-    orga = mkuser("organizer"); fan = mkuser("fan"); ev = mkevent(orga, days=5, seats=10)
+    orga = mkuser("organizer"); fan = mkuser("fan", email="fan-%s@test.cf" % uuid.uuid4().hex[:10])
+    ev = mkevent(orga, days=5, seats=10)
     ref, ids = sale(ev, fan, status="expire_abandonne", pstatus="expired", n=2)
     db = SessionLocal()
-    r = process_ngser_response(db, ref, "1", 21400)
+    with mock.patch("core.email.envoyer_billet_email") as m:
+        r = process_ngser_response(db, ref, "1", 21400)
     db.close()
     assert r["action"] == "late_reinstated"
+    assert m.call_count == 1 and len(m.call_args.kwargs["tickets"]) == 2      # le fan reçoit enfin ses billets
+    assert m.call_args.kwargs["amount"] == 21400
     assert {t.payment_status for t in get(Ticket, payment_ref=ref)} == {"paye"}
     assert {p.status for p in get(Payment, transaction_id=ref)} == {"completed"}
     assert get(Event, id=ev.id)[0].seats_sold == 2

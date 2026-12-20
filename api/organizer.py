@@ -197,10 +197,16 @@ def organizer_stats(db: Session = Depends(get_db), current_user: User = Depends(
             "fill_rate": round(e.seats_sold / e.total_seats * 100, 1) if e.total_seats else 0,
         })
 
+    # Lot M1 : totaux du tableau de bord, mêmes montants que « Gérer l'événement » (core/payouts.finances).
+    # total_sold (places occupées : paiements en cours, gratuits et invitations compris) gardé pour compatibilité.
+    somme = lambda k: sum((montants[e.id].get(k) or 0) for e in events)
+    totaux = {k: somme(k) for k in ("tickets_paid", "tickets_free", "tickets_comp", "tickets_pending",
+                                    "gross_fcfa", "net_fcfa", "available_fcfa", "paid_out_fcfa", "in_progress_fcfa")}
     return {
         "total_events": len(events),
         "active_events": len(active_events),
         "total_sold": total_sold,
+        "totals": totaux,
         "total_revenue": total_cagnotte_globale,
         "org_name": current_user.org_name or current_user.full_name,
         "org_type": current_user.org_type or current_user.role,

@@ -588,14 +588,19 @@ function btToast(msg, type, duration ) {
 
 // ── Formatters ────────────────────────────────────────────────
 function btPrice(p) {
-  if (!p || p == 0) return "Gratuit";
-  var n = Number(p);
-  if (n >= 1000) {
-    var k = Math.floor(n / 1000);
-    var r = n % 1000;
-    return k + (r ? "." + String(r).padStart(3, "0") : ".000") + " FCFA";
-  }
-  return n + " FCFA";
+  // Lot M1 : « 10 400 FCFA » (espace insécable ordinaire) partout. Avant : « 10.400 FCFA », et
+  // « 1000.000 FCFA » au-delà d'un million.
+  var n = Math.round(Number(p) || 0);
+  if (n <= 0) return "Gratuit";
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0") + "\u00a0FCFA";
+}
+
+// Avatar par défaut : initiales sur fond vert, en image locale (data:) — sans service tiers.
+function btAvatarSvg(name) {
+  var ini = (typeof btInitials === "function" ? btInitials(name) : String(name || "?").charAt(0)).replace(/[^\p{L}\p{N}]/gu, "").slice(0, 2).toUpperCase() || "?";
+  var svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='32' fill='#00502c'/>" +
+    "<text x='32' y='41' font-family='Arial,sans-serif' font-size='24' font-weight='700' fill='#fff' text-anchor='middle'>" + ini + "</text></svg>";
+  return "data:image/svg+xml," + encodeURIComponent(svg);
 }
 
 function btDate(iso) {

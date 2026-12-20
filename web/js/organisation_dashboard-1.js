@@ -53,6 +53,11 @@
    const welcomeEl = document.getElementById("welcome-msg");
    if (welcomeEl)
      welcomeEl.textContent = `Bonjour, ${userName.split(" ")[0]} 👋`;
+   if (!user.profile_picture && typeof btInitials === "function") {
+     ["sb-avatar", "mo-avatar"].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = btInitials(orgName !== "Mon Organisation" ? orgName : userName); });
+     const prev = document.getElementById("settings-avatar-preview");
+     if (prev && typeof btAvatarSvg === "function") prev.src = btAvatarSvg(orgName !== "Mon Organisation" ? orgName : userName);
+   }
    
    // TEMP : annonce Orange Money pré-lancement (clés NGSER prod en attente, cf TECH_Core ROADMAP S0).
    // Retirer ce bloc dès la bascule prod NGSER effectuée.
@@ -441,82 +446,121 @@
    box.classList.remove("hidden");
  }
 
+ // Lot M1 : un seul format de nombre (espace insécable ordinaire ; l'espace fine de
+ // toLocaleString("fr-FR") est presque invisible : « 1395000 »), dates à l'heure de Bangui.
+ function nbO(n) { return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0"); }
+ function fcfaO(n) { return nbO(n) + "\u00a0FCFA"; }
+ const TZ_ORG = "Africa/Bangui";
+ function dateOrg(iso, heure) {
+   if (!iso) return "Date à définir";
+   const o = { timeZone: TZ_ORG, weekday: "short", day: "numeric", month: "short" };
+   if (heure) { o.hour = "2-digit"; o.minute = "2-digit"; } else { o.year = "numeric"; }
+   return new Date(iso).toLocaleString("fr-FR", o).replace(":", "h");
+ }
+ // « Gratuit », « 5 000 F » ou « dès 3 000 F » (plusieurs catégories)
+ function prixEvenement(e) {
+   const prix = Array.isArray(e.ticket_tiers) && e.ticket_tiers.length ? e.ticket_tiers.map((t) => Number(t.price) || 0) : [Number(e.price) || 0];
+   const min = Math.min.apply(null, prix), max = Math.max.apply(null, prix);
+   if (max <= 0) return "Gratuit";
+   return (min !== max ? "dès " : "") + nbO(min) + "\u00a0F";
+ }
+ // État affiché sur la carte d'un événement
+ function etatEvenement(e) {
+   const now = Date.now();
+   const debut = e.event_date ? new Date(e.event_date).getTime() : null;
+   if (e.cancellation_status === "traite") return ["Annulé", "bg-red-50 text-red-700"];
+   if (debut && debut <= now) return ["Terminé", "bg-gray-100 text-gray-600"];
+   if (e.is_active === false) return ["Retiré du site", "bg-gray-100 text-gray-600"];
+   if (e.cancellation_status === "en_attente") return ["Annulation demandée", "bg-orange-50 text-orange-700"];
+   if (e.sales_paused) return ["Ventes suspendues", "bg-amber-50 text-amber-800"];
+   if (e.is_sold_out) return ["Complet", "bg-blue-50 text-blue-800"];
+   if (e.sales_close_at && new Date(e.sales_close_at).getTime() <= now) return ["Ventes closes", "bg-gray-100 text-gray-600"];
+   return [e.visibility === "private" ? "Privé · en vente" : "En vente", "bg-green-50 text-green-700"];
+ }
+
  async function loadOrganizerStats() {
    try {
-     // 1. On s'assure d'avoir l'historique des retraits pour déduire le solde disponible
      window.myPayouts = await btApi.get("/organizer/payouts");
- 
+
      const stats = await btApi.get("/organizer/stats");
      window.lastOrganizerStats = stats;
      renderBandeauJourJ(stats.events);   // lot I
-     
-     // 2. Injection des données de base
-     if (document.getElementById("s-sold"))
-       document.getElementById("s-sold").textContent = stats.total_sold || 0;
-     if (document.getElementById("s-events"))
-       document.getElementById("s-events").textContent = stats.total_events || 0;
-     if (document.getElementById("s-rev"))
-       document.getElementById("s-rev").textContent = (stats.total_revenue || 0).toLocaleString("fr-FR") + " FCFA";
- 
-     // 3. SOLDE DISPONIBLE : calculé par le serveur, événement par événement (lot H1).
-     // Avant : cagnotte totale − retraits « paye »/« en_attente », en ignorant « en_cours ».
-     const soldeDisponible = (stats.events || []).reduce((sum, e) => sum + ((e.finances && e.finances.available_fcfa) || 0), 0);
-     
-     if (document.getElementById("s-available")) {
-         document.getElementById("s-available").textContent = Math.max(0, soldeDisponible).toLocaleString("fr-FR") + " FCFA";
-     }
- 
-     // 4. Affichage de l'activité récente (Reste inchangé)
+     const events = stats.events || [];
+     const tot = stats.totals || {};
+     const set = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+
+     // Lot M1 : billets PAYÉS (avant : places occupées, paiements en cours, gratuits et invitations
+     // compris) ; part nette et montants identiques à « Gérer l'événement » (core/payouts.finances).
+     set("s-sold", nbO(tot.tickets_paid != null ? tot.tickets_paid : (stats.total_sold || 0)));
+     set("s-sold-sub", [tot.tickets_free ? "+ " + nbO(tot.tickets_free) + " gratuit" + (tot.tickets_free > 1 ? "s" : "") : "",
+                        tot.tickets_comp ? nbO(tot.tickets_comp) + " invitation" + (tot.tickets_comp > 1 ? "s" : "") : "",
+                        tot.tickets_pending ? nbO(tot.tickets_pending) + " paiement" + (tot.tickets_pending > 1 ? "s" : "") + " en cours" : ""].filter(Boolean).join(" · "));
+     set("s-events", nbO(stats.total_events || 0));
+     set("s-events-sub", (stats.active_events || 0) + " à venir");
+     const soldeDisponible = tot.available_fcfa != null ? tot.available_fcfa
+       : events.reduce((sum, e) => sum + ((e.finances && e.finances.available_fcfa) || 0), 0);
+     set("s-available", fcfaO(Math.max(0, soldeDisponible)));
+     set("s-available-sub", [tot.paid_out_fcfa ? "Déjà versé : " + fcfaO(tot.paid_out_fcfa) : "",
+                             tot.in_progress_fcfa ? "En cours : " + fcfaO(tot.in_progress_fcfa) : ""].filter(Boolean).join(" · ") || "Retrait possible 48 h après chaque événement");
+     set("s-rev", fcfaO(tot.net_fcfa != null ? tot.net_fcfa : (stats.total_revenue || 0)));
+     set("s-rev-sub", tot.gross_fcfa ? "Ventes : " + fcfaO(tot.gross_fcfa) + ", commission déduite" : "");
+
+     // Activité : prochains événements d'abord (date la plus proche), puis les passés, plus récent
+     // d'abord. Avant : tri croissant coupé à 5 → les 5 plus anciens, jamais les prochains.
      const eventsList = document.getElementById("events-list");
-     if (eventsList && stats.events) {
-       if (stats.events.length === 0) {
-         eventsList.innerHTML = '<p class="text-gray-500 text-[13px] md:text-[14px] py-4 text-center border border-gray-100 rounded-xl bg-gray-50/50">Aucune activité récente.</p>';
+     if (eventsList) {
+       const now = Date.now();
+       const t = (e) => (e.event_date ? new Date(e.event_date).getTime() : Infinity);
+       const prochains = events.filter((e) => t(e) >= now).sort((x, y) => t(x) - t(y));
+       const passes = events.filter((e) => t(e) < now).sort((x, y) => t(y) - t(x));
+       const choix = prochains.concat(passes).slice(0, 5);
+       if (!choix.length) {
+         eventsList.innerHTML = '<p class="text-gray-500 text-[13px] md:text-[14px] py-4 text-center border border-gray-100 rounded-xl bg-gray-50/50">Aucun événement pour le moment.</p>';
        } else {
-         eventsList.innerHTML = [...stats.events]
-           .sort((a, b) => {
-             if (!a.event_date) return 1;
-             if (!b.event_date) return -1;
-             return new Date(a.event_date) - new Date(b.event_date);
-           })
-           .slice(0, 5)
-           .map(e => `
-                 <div class="bg-gray-50/50 rounded-2xl p-3 sm:p-4 flex items-center justify-between border border-gray-100 hover:border-gray-200 transition-colors">
-                     <div class="min-w-0 pr-2 sm:pr-4">
+         eventsList.innerHTML = choix.map((e) => {
+           const f = e.finances || {};
+           const etat = etatEvenement(e);
+           return `
+                 <div class="bg-gray-50/50 rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-3 border border-gray-100 hover:border-gray-200 transition-colors">
+                     <div class="min-w-0">
                          <p class="font-bold text-[13px] sm:text-[15px] text-gray-900 truncate">${_btEscapeHtml(e.title)}</p>
-                         <p class="text-[11px] sm:text-[13px] font-medium text-gray-500 mt-0.5 truncate">${new Date(e.event_date).toLocaleDateString("fr-FR", { weekday: "short", year: "numeric", month: "short", day: "numeric" })}</p>
+                         <p class="text-[11px] sm:text-[13px] font-medium text-gray-500 mt-0.5 truncate">${_btEscapeHtml(dateOrg(e.event_date, false))}</p>
+                         <span class="inline-block mt-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold ${etat[1]}">${_btEscapeHtml(etat[0])}</span>
                      </div>
                      <div class="flex-shrink-0 bg-white px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl border border-gray-100 shadow-sm text-right">
-                         <p class="text-[9px] sm:text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-0.5">Vendus</p>
-                         <p class="font-black text-[12px] sm:text-[15px] text-gray-900 leading-none">${e.seats_sold || 0} <span class="text-gray-400 font-bold text-[10px] sm:text-[13px]">/ ${e.total_seats}</span></p>
+                         <p class="text-[9px] sm:text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-0.5">Payés</p>
+                         <p class="font-black text-[12px] sm:text-[15px] text-gray-900 leading-none">${nbO(f.tickets_paid != null ? f.tickets_paid : e.seats_sold)} <span class="text-gray-400 font-bold text-[10px] sm:text-[13px]">/ ${nbO(e.total_seats)}</span></p>
                          <div class="w-full h-px bg-gray-100 my-1.5"></div>
-                         <p class="text-[9px] sm:text-[10px] font-bold text-green-500 uppercase tracking-widest mb-0.5">Cagnotte</p>
-                         <p class="font-black text-[12px] sm:text Caps][14px] text-green-600 leading-none">${(e.cagnotte || 0).toLocaleString("fr-FR")} F</p>
+                         <p class="text-[9px] sm:text-[10px] font-bold text-green-500 uppercase tracking-widest mb-0.5">Votre part</p>
+                         <p class="font-black text-[12px] sm:text-[14px] text-green-600 leading-none whitespace-nowrap">${nbO(f.net_fcfa != null ? f.net_fcfa : e.cagnotte)}&nbsp;F</p>
                      </div>
-                 </div>
-               `).join("");
+                 </div>`;
+         }).join("");
        }
      }
- 
-     // 5. Affichage de la liste complète des événements (Reste inchangé)
+
+     // Liste complète : prochains d'abord, puis passés (plus récent d'abord)
      const allEventsList = document.getElementById("all-events-list");
-     if (allEventsList && stats.events) {
-       if (stats.events.length === 0) {
+     if (allEventsList) {
+       if (!events.length) {
          allEventsList.innerHTML = '<p class="col-span-full text-gray-500 text-center py-10">Vous n\'avez publié aucun événement.</p>';
        } else {
-         allEventsList.innerHTML = [...stats.events]
-           .sort((a, b) => {
-             // Plus récent (event_date proche/future) → plus ancien.
-             // Events sans date à la fin.
-             if (!a.event_date) return 1;
-             if (!b.event_date) return -1;
-             return new Date(b.event_date) - new Date(a.event_date);
-           })
-           .map(e => `
+         const now = Date.now();
+         const t = (e) => (e.event_date ? new Date(e.event_date).getTime() : Infinity);
+         const ordonnes = events.filter((e) => t(e) >= now).sort((x, y) => t(x) - t(y))
+           .concat(events.filter((e) => t(e) < now).sort((x, y) => t(y) - t(x)));
+         allEventsList.innerHTML = ordonnes.map((e) => {
+           const f = e.finances || {};
+           const etat = etatEvenement(e);
+           const payes = f.tickets_paid != null ? f.tickets_paid : (e.seats_sold || 0);
+           const remplissage = e.total_seats ? Math.min(100, Math.round((e.seats_sold || 0) / e.total_seats * 100)) : 0;
+           return `
              <div class="bg-white rounded-[24px] md:rounded-[32px] overflow-hidden border border-gray-100 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col group cursor-pointer">
                  <div class="h-40 md:h-48 bg-gray-100 relative overflow-hidden shrink-0">
                      ${e.cover_image_url ? `<img src="${_btEscapeHtml(e.cover_image_url)}" class="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-700">` : '<div class="w-full h-full bg-primary/5 flex items-center justify-center text-primary/40"><span class="material-symbols-outlined text-4xl">image</span></div>'}
-                     <div class="absolute top-3 right-3 bg-white/95 backdrop-blur-md text-[12px] md:text-[13px] font-black px-3 py-1.5 rounded-xl text-primary shadow-sm z-10 group-hover:bg-primary group-hover:text-white transition-colors duration-300">
-                         ${e.price.toLocaleString("fr-FR")} F
+                     <span class="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[11px] font-bold shadow-sm z-10 ${etat[1]}">${_btEscapeHtml(etat[0])}</span>
+                     <div class="absolute top-3 right-3 bg-white/95 backdrop-blur-md text-[12px] md:text-[13px] font-black px-3 py-1.5 rounded-xl text-primary shadow-sm z-10 group-hover:bg-primary group-hover:text-white transition-colors duration-300 whitespace-nowrap">
+                         ${_btEscapeHtml(prixEvenement(e))}
                      </div>
                  </div>
                  <div class="p-5 md:p-6 flex-1 flex flex-col justify-between">
@@ -525,7 +569,7 @@
                          <div class="mt-2 mb-4 space-y-1.5">
                              <p class="text-[12px] md:text-[13px] font-medium text-gray-500 flex items-center gap-1.5">
                                  <span class="material-symbols-outlined text-primary text-[16px] shrink-0">calendar_month</span>
-                                 <span class="truncate">${e.event_date ? new Date(e.event_date).toLocaleDateString("fr-FR", {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}).replace(":", "h") : "Date à définir"}</span>
+                                 <span class="truncate">${_btEscapeHtml(dateOrg(e.event_date, true))}</span>
                              </p>
                              <p class="text-[12px] md:text-[13px] font-medium text-gray-500 flex items-center gap-1.5">
                                  <span class="material-symbols-outlined text-primary text-[16px] shrink-0">location_on</span>
@@ -533,22 +577,27 @@
                              </p>
                          </div>
                      </div>
-                     <div class="pt-4 border-t border-gray-100 flex justify-between items-center mb-4">
-                         <div>
-                             <p class="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-0.5">Vendus</p>
-                             <p class="font-black text-lg md:text-xl text-gray-900">${e.seats_sold || 0} <span class="text-gray-400 text-xs font-bold">/ ${e.total_seats}</span></p>
+                     <div class="pt-4 border-t border-gray-100 mb-4">
+                         <div class="flex justify-between items-center">
+                             <div>
+                                 <p class="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-0.5">Payés</p>
+                                 <p class="font-black text-lg md:text-xl text-gray-900">${nbO(payes)} <span class="text-gray-400 text-xs font-bold">/ ${nbO(e.total_seats)}</span></p>
+                             </div>
+                             <div class="text-right bg-green-50 px-3 py-2 rounded-xl border border-green-100">
+                                 <p class="text-[10px] font-bold text-green-600 uppercase tracking-widest mb-0.5">Votre part</p>
+                                 <p class="font-black text-lg md:text-xl text-green-700 whitespace-nowrap">${nbO(f.net_fcfa != null ? f.net_fcfa : e.cagnotte)}&nbsp;F</p>
+                             </div>
                          </div>
-                         <div class="text-right bg-green-50 px-3 py-2 rounded-xl border border-green-100">
-                             <p class="text-[10px] font-bold text-green-600 uppercase tracking-widest mb-0.5">Cagnotte</p>
-                             <p class="font-black text-lg md:text-xl text-green-700">${(e.cagnotte || 0).toLocaleString("fr-FR")} F</p>
+                         <div class="mt-3 h-1.5 rounded-full bg-gray-100 overflow-hidden" title="Places occupées : ${remplissage} %">
+                             <div class="h-full bg-primary rounded-full" style="width:${remplissage}%"></div>
                          </div>
                      </div>
-                     <button data-event-id="${e.id || 0}" data-event-title="${_btEscapeHtml(e.title)}" data-event-cagnotte="${e.cagnotte || 0}" data-on-click="ouvrirGestionEvenementBtn(this)" class="w-full bg-gray-50 text-gray-700 group-hover:bg-primary group-hover:text-white px-4 py-3 rounded-xl font-bold text-[13px] transition-all duration-300 active:scale-95">
+                     <button data-event-id="${Number(e.id) || 0}" data-event-title="${_btEscapeHtml(e.title)}" data-event-cagnotte="${Number(e.cagnotte) || 0}" data-on-click="ouvrirGestionEvenementBtn(this)" class="w-full bg-gray-50 text-gray-700 group-hover:bg-primary group-hover:text-white px-4 py-3 rounded-xl font-bold text-[13px] transition-all duration-300 active:scale-95">
                          Gérer l'événement
                      </button>
                  </div>
-             </div>
-         `).join("");
+             </div>`;
+         }).join("");
        }
      }
    } catch (error) {

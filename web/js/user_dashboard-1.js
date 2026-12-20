@@ -51,6 +51,9 @@
    if (avatar && !user.profile_picture) avatar.textContent = initialText;
    if (moAvatar && !user.profile_picture)
      moAvatar.textContent = initialText;
+   const avatarPreview = document.getElementById("settings-avatar-preview");
+   if (avatarPreview && !user.profile_picture && typeof btAvatarSvg === "function")
+     avatarPreview.src = btAvatarSvg(personalName);   // initiales, sans service tiers
 
    const inputFullName = document.getElementById("set-fullname");
    const inputEmail = document.getElementById("set-email");
@@ -302,40 +305,105 @@ async function updatePin() {
      }
  }
  
- function formatPrice(price) {
-   if (typeof window.btPrice === "function") return btPrice(price);
-   return price === 0
-     ? "Gratuit"
-     : price.toLocaleString("fr-FR") + " FCFA";
+ // Lot M1 : un seul format de nombre (espace insécable ordinaire). toLocaleString("fr-FR") pose
+ // une espace fine (U+202F) que la police n'affiche presque pas : « 1395000 ».
+ function nbF(n) { return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0"); }
+ function formatPrice(price) { return Number(price) > 0 ? nbF(price) + "\u00a0FCFA" : "Gratuit"; }
+ const TZ_BANGUI = "Africa/Bangui";
+ function dateCourte(iso) {
+   return iso ? new Date(iso).toLocaleString("fr-FR", { timeZone: TZ_BANGUI, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(":", "h") : "";
+ }
+ const STATUTS = {
+   paye: ["Payé", "text-green-600"], paye_cash: ["Payé", "text-green-600"],
+   en_attente_om: ["Paiement en cours", "text-orange-600"],
+   annule: ["Annulé", "text-gray-500"],
+   annule_rembourse_en_attente: ["Remboursement en cours", "text-blue-700"],
+   annule_rembourse: ["Remboursé", "text-blue-700"],
+   echec_paiement: ["Paiement échoué", "text-red-600"], echec_init_ngser: ["Paiement échoué", "text-red-600"],
+   expire_abandonne: ["Paiement non finalisé", "text-gray-500"], expire_sans_preuve: ["Paiement non finalisé", "text-gray-500"],
+ };
+ function statutFr(st) { return STATUTS[st] || [st || "", "text-gray-500"]; }
+
+ // Billets du compte (une seule requête pour « Mes billets », l'historique et les recommandations).
+ // Hors ligne : dernière liste gardée sur l'appareil (QR générés localement), effacée à la
+ // déconnexion avec les autres clés goevent_offline_ (bt-api.js, btAuth.logout).
+ function cleHorsLigne() { return "goevent_offline_billets:" + ((user && user.id) || "moi"); }
+ async function chargerBilletsCompte() {
+   try {
+     const billets = await btApi.get("/tickets/my");
+     window._tousBillets = billets;
+     window._billetsHorsLigne = null;
+     try { localStorage.setItem(cleHorsLigne(), JSON.stringify({ at: new Date().toISOString(), billets: billets.filter((b) => b.payment_status === "paye" || b.payment_status === "paye_cash") })); } catch (e) { /* stockage plein ou refusé */ }
+     return billets;
+   } catch (e) {
+     let cache = null;
+     try { cache = JSON.parse(localStorage.getItem(cleHorsLigne()) || "null"); } catch (e2) { cache = null; }
+     if (cache && Array.isArray(cache.billets)) {
+       window._tousBillets = cache.billets;
+       window._billetsHorsLigne = cache.at;
+       return cache.billets;
+     }
+     throw e;
+   }
  }
 
  async function loadDashboardData() {
    try {
-     // 1. Stats
      const statsData = await btApi.get("/dashboard/stats");
-     document.getElementById("s-tickets").textContent =
-       statsData.total_tickets || 0;
-     document.getElementById("s-upcoming").textContent = String(
-       statsData.upcoming_events || 0,
-     ).padStart(2, "0");
-     document.getElementById("s-spend").textContent = (
-       statsData.total_spend || 0
-     ).toLocaleString("fr-FR");
-
+     document.getElementById("s-tickets").textContent = statsData.total_tickets || 0;
+     document.getElementById("s-upcoming").textContent = String(statsData.upcoming_events || 0).padStart(2, "0");
+     document.getElementById("s-spend").textContent = nbF(statsData.total_spend || 0);
      renderTickets(statsData.tickets || []);
-
-     // Demande explicite : futurs uniquement, limite large pour pouvoir prioriser boostés
-     const response = await btApi.get("/events?upcoming_only=true&limit=30");
-
-     // On force 'events' à être un tableau, même si l'API l'enveloppe dans un objet
-     const eventsList = Array.isArray(response)
-       ? response
-       : response.events || [];
-
-     renderRecommended(eventsList);
    } catch (error) {
      console.error("Erreur dashboard:", error);
    }
+   let billets = [];
+   try { billets = await chargerBilletsCompte(); } catch (e) { /* recommandations sans exclusion */ }
+   renderHistoriquePaiements(billets);
+   try {
+     // Futurs uniquement, limite large pour pouvoir prioriser les boostés
+     const response = await btApi.get("/events?upcoming_only=true&limit=30");
+     const eventsList = Array.isArray(response) ? response : response.events || [];
+     const achetes = new Set(billets.filter((b) => b.payment_status === "paye" || b.payment_status === "en_attente_om").map((b) => b.event_id));
+     renderRecommended(eventsList.filter((e) => !achetes.has(e.id) && !e.is_sold_out && !e.sales_paused));
+   } catch (error) {
+     console.error("Erreur recommandations:", error);
+   }
+ }
+
+ // Lot M1 : historique réel (avant : « ✓ Connecté » et « Aucune transaction » écrits en dur).
+ // Une ligne par commande : date, événement, nombre de billets, montant, statut.
+ function renderHistoriquePaiements(billets) {
+   const box = document.getElementById("pay-history");
+   if (!box) return;
+   const commandes = [];
+   const parRef = {};
+   (billets || []).filter((b) => b.payment_method !== "gratuit" && b.payment_method !== "courtoisie").forEach((b) => {
+     const ref = b.order_ref || "t" + b.ticket_id;
+     if (!parRef[ref]) { parRef[ref] = { ref: ref, date: b.purchased_at, titre: b.event_title, n: 0, montant: 0, statut: b.payment_status, remb: null }; commandes.push(parRef[ref]); }
+     const c = parRef[ref];
+     c.n += 1;
+     c.montant += Number(b.price) || 0;
+     if (b.refund) c.remb = (c.remb || 0) + (Number(b.refund.amount) || 0);
+   });
+   if (!commandes.length) {
+     box.innerHTML = '<p class="text-center text-gray-400 text-sm py-6">Aucun paiement pour le moment.</p>';
+     return;
+   }
+   box.innerHTML = commandes.slice(0, 30).map((c) => {
+     const st = statutFr(c.statut);
+     const quand = c.date ? new Date(c.date + (/[zZ]|[+-]\d\d:?\d\d$/.test(c.date) ? "" : "Z")).toLocaleDateString("fr-FR", { timeZone: TZ_BANGUI, day: "numeric", month: "short", year: "numeric" }) : "";
+     return `<div class="flex items-center justify-between gap-3 py-3">
+         <div class="min-w-0">
+           <p class="font-bold text-sm text-gray-900 truncate">${_btEscapeHtml(c.titre || "Événement")}</p>
+           <p class="text-xs text-gray-500">${_btEscapeHtml([quand, c.n + " billet" + (c.n > 1 ? "s" : "")].filter(Boolean).join(" · "))}</p>
+         </div>
+         <div class="text-right shrink-0">
+           <p class="font-bold text-sm text-gray-900">${formatPrice(c.montant)}</p>
+           <p class="text-[11px] font-bold ${st[1]}">${_btEscapeHtml(st[0])}${c.remb ? " · " + formatPrice(c.remb) : ""}</p>
+         </div>
+       </div>`;
+   }).join("");
  }
 
  function renderTickets(tickets) {
@@ -351,23 +419,22 @@ async function updatePin() {
      return;
    }
 
-   // Ajout de l'icône, du hover et de l'animation pour les billets
    list.innerHTML = tickets
      .map(function (t) {
+       const st = statutFr(t.payment_status);
+       const sousTitre = [dateCourte(t.event_date), t.tier_name].filter(Boolean).join(" · ");
        return `
- <div class="bg-white rounded-xl p-4 flex items-center gap-4 shadow-sm border border-gray-100 transition-all duration-300 hover:-translate-y-1 hover:shadow-md hover:border-primary/20 group">
+ <div class="bg-white rounded-xl p-4 flex items-center gap-4 shadow-sm border border-gray-100 transition-all duration-300 hover:shadow-md hover:border-primary/20 group">
    <div class="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0 group-hover:bg-primary transition-colors">
      <span class="material-symbols-outlined text-primary group-hover:text-white transition-colors">confirmation_number</span>
    </div>
-   <div class="flex-1">
-     <p class="font-bold text-sm text-gray-900">${_btEscapeHtml(t.event_title) || "Événement"}</p>
-     <p class="text-[11px] text-gray-500 mt-0.5">📍 ${_btEscapeHtml(t.event_location) || "-"}</p>
+   <div class="flex-1 min-w-0">
+     <p class="font-bold text-sm text-gray-900 truncate">${_btEscapeHtml(t.event_title) || "Événement"}</p>
+     <p class="text-[11px] text-gray-500 mt-0.5 truncate">${_btEscapeHtml(sousTitre || t.event_location || "")}</p>
    </div>
-   <div class="text-right">
-     <p class="font-bold text-primary">${formatPrice(t.price)}</p>
-     <span class="text-[10px] font-bold uppercase tracking-wider ${t.payment_status === "paye" ? "text-green-600" : "text-yellow-600"}">
-       ${t.payment_status || ""}
-     </span>
+   <div class="text-right shrink-0">
+     <p class="font-bold text-primary whitespace-nowrap">${formatPrice(t.price)}</p>
+     <span class="text-[10px] font-bold uppercase tracking-wider ${st[1]}">${_btEscapeHtml(st[0])}</span>
    </div>
  </div>`;
      })
@@ -412,10 +479,10 @@ async function updatePin() {
          : null;
 
        return `
-   <div class="bg-white rounded-[2.5rem] overflow-hidden border border-gray-100 shadow-sm cursor-pointer transition-all duration-500 hover:shadow-2xl hover:-translate-y-4 active:scale-[0.97] group flex flex-col h-[400px]" 
+   <div class="bg-white rounded-[2rem] overflow-hidden border border-gray-100 shadow-sm cursor-pointer transition-all duration-500 hover:shadow-2xl hover:-translate-y-2 active:scale-[0.97] group flex flex-col sm:h-[400px]" 
         data-on-click="go('event_detail.html?id=${Number(e.id) || 0}')">
        
-       <div class="relative h-3/5 overflow-hidden bg-gray-50 flex items-center justify-center lush-gradient">
+       <div class="relative h-36 sm:h-3/5 shrink-0 overflow-hidden bg-gray-50 flex items-center justify-center lush-gradient">
            
            <div class="absolute inset-0 flex items-center justify-center z-0">
                <span class="text-white font-black text-3xl tracking-tighter italic">GoEvent</span>
@@ -435,7 +502,7 @@ async function updatePin() {
            <div class="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 z-20 pointer-events-none"></div>
        </div>
 
-       <div class="p-6 flex-1 flex flex-col justify-between bg-white z-30 relative">
+       <div class="p-5 sm:p-6 flex-1 flex flex-col justify-between gap-3 bg-white z-30 relative">
            <div>
                 ${e.is_boosted 
                  ? '<p class="text-[10px] font-bold text-orange-600 uppercase tracking-[0.2em] mb-2 flex items-center gap-1"><span class="material-symbols-outlined text-[12px]" style="font-variation-settings: \'FILL\' 1">local_fire_department</span>Vedette</p>'
@@ -454,7 +521,7 @@ async function updatePin() {
                </div>
                
                <div class="flex items-center justify-between pt-2 border-t border-gray-50">
-                   <p class="text-primary font-black text-lg">${(e.price || 0).toLocaleString("fr-FR")} <span class="text-[10px]">FCFA</span></p>
+                   <p class="text-primary font-black text-lg">${prixCarte(e)}</p>
                    <div class="w-10 h-10 rounded-full bg-primary text-white flex items-center justify-center shadow-lg shadow-green-900/20 translate-x-4 opacity-0 group-hover:translate-x-0 group-hover:opacity-100 transition-all duration-500 shrink-0">
                        <span class="material-symbols-outlined text-sm">arrow_forward</span>
                    </div>
@@ -464,6 +531,14 @@ async function updatePin() {
    </div>`;
      })
      .join("");
+ }
+
+ // « Gratuit », « 5 000 FCFA » ou « dès 3 000 FCFA » (plusieurs catégories)
+ function prixCarte(e) {
+   const prix = (Array.isArray(e.ticket_tiers) && e.ticket_tiers.length ? e.ticket_tiers.map((t) => Number(t.price) || 0) : [Number(e.price) || 0]);
+   const min = Math.min.apply(null, prix), max = Math.max.apply(null, prix);
+   if (max <= 0) return "Gratuit";
+   return (min !== max ? '<span class="text-[11px] font-bold">dès </span>' : "") + nbF(min) + ' <span class="text-[10px]">FCFA</span>';
  }
 
  // Lot 5.5 : actions sur un billet (prénom, envoi WhatsApp, nouveau lien) — liaison unique
@@ -509,56 +584,58 @@ async function updatePin() {
  async function chargerMesBillets() {
    const container = document.getElementById("tickets-container");
    if (!container) return;
- 
+
    container.innerHTML = `<div class="py-10 text-center"><span class="material-symbols-outlined animate-spin text-primary text-3xl">refresh</span></div>`;
- 
+
    try {
-     const billets = await btApi.get("/tickets/my");
- 
-     // Filtrer les billets non-actionnables (échec paiement, expiration).
-     // Un fan ne peut rien faire d'un ticket en echec_paiement/expire_*/
-     // (la réservation cash a été supprimée en oct. 2026).
-     // Les statuts échoués restent en BD (audit + réconciliation) mais ne
-     // sont plus affichés côté fan.
-     const billetsActifs = billets.filter((b) => {
-       const status = (b.payment_status || "").toLowerCase();
-       return status === "paye"
-           || status === "paye_cash"
-           || status === "en_attente_om";  // Paiement en cours = à voir
-     });
+     const billets = await chargerBilletsCompte();
+
+     // Échecs et paiements expirés : rien à faire pour le fan, masqués (gardés en base pour l'audit).
+     // Lot M1 : un billet annulé reste affiché, avec l'état du remboursement (avant : il disparaissait).
+     const VISIBLES = ["paye", "paye_cash", "en_attente_om", "annule", "annule_rembourse_en_attente", "annule_rembourse"];
+     const billetsActifs = billets.filter((b) => VISIBLES.indexOf((b.payment_status || "").toLowerCase()) >= 0);
+
+     const bandeauHorsLigne = window._billetsHorsLigne
+       ? `<div class="bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl p-4 mb-4 text-sm font-medium">
+            Hors ligne : billets enregistrés sur ce téléphone le ${_btEscapeHtml(dateCourte(window._billetsHorsLigne))}. Les QR codes restent valables à l'entrée.
+          </div>` : "";
 
      if (!billetsActifs.length) {
-       container.innerHTML = `<div class="bg-white p-8 rounded-2xl text-center border border-gray-100 shadow-sm"><p class="font-bold text-gray-500">Aucun billet actif.</p></div>`;
+       container.innerHTML = bandeauHorsLigne + `<div class="bg-white p-8 rounded-2xl text-center border border-gray-100 shadow-sm"><p class="font-bold text-gray-500">Aucun billet pour le moment.</p></div>`;
        return;
      }
 
-     // Lot 5.5 : billets regroupés par commande ; chaque billet s'envoie à la personne concernée
-     const TZ = "Africa/Bangui";
-     const dateLabel = (iso) => iso ? new Date(iso).toLocaleString("fr-FR", { timeZone: TZ, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(":", "h") : "";
-     const nb = (n) => String(Math.round(n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-     let lastOrder = null;
-     container.innerHTML = billetsActifs
-       .map((b) => {
-         const isPaidOnline = b.payment_status === "paye";
-         const isPaidCash = b.payment_status === "paye_cash";
-         const showQrCode = isPaidOnline || isPaidCash;
+     // À venir d'abord (date la plus proche en premier), puis les passés repliés (plus récent d'abord).
+     // Un événement reste « à venir » 12 h après son début (soirée en cours).
+     const limite = Date.now() - 12 * 3600 * 1000;
+     const quand = (b) => (b.event_date ? new Date(b.event_date).getTime() : Infinity);
+     const parCommande = (x, y) => String(x.order_ref || "").localeCompare(String(y.order_ref || "")) || (x.order_index || 0) - (y.order_index || 0);
+     const aVenir = billetsActifs.filter((b) => quand(b) >= limite).sort((x, y) => quand(x) - quand(y) || parCommande(x, y));
+     const passes = billetsActifs.filter((b) => quand(b) < limite).sort((x, y) => quand(y) - quand(x) || parCommande(x, y));
+
+     const nb = (n) => String(Math.round(n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+     const carte = (b, lastOrder) => {
+         const st = (b.payment_status || "").toLowerCase();
+         const annule = st.indexOf("annule") === 0;
+         const showQrCode = (st === "paye" || st === "paye_cash");
          // QR généré localement (bt-api.js → btRenderQr) : le qr_hash ne part chez aucun tiers
          const qrValue = showQrCode ? _btEscapeHtml(b.qr_hash) : "";
          const multi = (b.order_size || 1) > 1;
          let header = "";
-         if (multi && b.order_ref !== lastOrder) {
+         if (multi && !annule && b.order_ref !== lastOrder.ref) {
            header = `<div class="mb-3 mt-2 px-1">
                <p class="text-[11px] font-black uppercase tracking-widest text-primary">Commande de ${b.order_size} billets</p>
                <p class="text-xs text-gray-500">Un billet = une entrée : envoyez chaque billet à la personne concernée.</p>
              </div>`;
          }
-         lastOrder = b.order_ref;
-         const state = !showQrCode ? ["Paiement en cours", "bg-orange-100 text-orange-700"]
+         lastOrder.ref = b.order_ref;
+         const state = annule ? [statutFr(st)[0], "bg-gray-100 text-gray-700"]
+           : !showQrCode ? ["Paiement en cours", "bg-orange-100 text-orange-700"]
            : b.is_used ? ["Scanné à l'entrée", "bg-gray-900 text-white"]
            : b.shared_at ? ["Envoyé", "bg-blue-100 text-blue-800"]
            : multi ? ["À envoyer", "bg-amber-100 text-amber-800"] : ["Billet valide", "bg-green-100 text-green-700"];
          const label = [multi ? `Billet ${b.order_index} sur ${b.order_size}` : "", b.tier_name || ""].filter(Boolean).join(" · ");
-         const actions = showQrCode && !b.is_used ? `
+         const actions = showQrCode && !b.is_used && !window._billetsHorsLigne ? `
              <div class="mt-4 space-y-2">
                <label class="flex items-center gap-2 bg-gray-50 rounded-2xl px-3 py-2 border border-gray-100">
                  <span class="text-xs font-bold text-gray-500 shrink-0">Pour :</span>
@@ -574,37 +651,54 @@ async function updatePin() {
                  </button>
                </div>
              </div>` : "";
+         let corps;
+         if (annule) {
+           const r = b.refund;
+           const detail = st === "annule"
+             ? "Événement annulé. Ce billet n'avait pas été payé : rien à rembourser."
+             : r && r.status === "paye"
+               ? `Événement annulé. Remboursement de ${nb(r.amount)} FCFA versé${r.phone_end ? " sur votre numéro se terminant par " + _btEscapeHtml(r.phone_end) : ""}${r.paid_at ? " le " + _btEscapeHtml(new Date(r.paid_at).toLocaleDateString("fr-FR", { timeZone: TZ_BANGUI, day: "numeric", month: "long" })) : ""}.`
+               : `Événement annulé. Remboursement${r ? " de " + nb(r.amount) + " FCFA" : ""} en cours${r && r.phone_end ? " sur votre numéro Orange Money se terminant par " + _btEscapeHtml(r.phone_end) : ""}. GoEvent vous prévient dès le versement.`;
+           corps = `<div class="bg-gray-50 rounded-3xl p-5 border border-dashed border-gray-200 text-sm font-medium text-gray-700">${detail}</div>`;
+         } else if (showQrCode) {
+           corps = `<div class="bg-gray-50 rounded-3xl p-6 flex flex-col items-center border border-dashed border-gray-200">
+                   <img data-bt-qr="${qrValue}" data-bt-qr-size="320" class="w-40 h-40 mb-4 rounded-xl shadow-inner bg-white p-2" alt="QR Code" />
+                   <p class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">ID: ${_btEscapeHtml((b.qr_hash || "").substring(0, 8))}</p>
+                   <p class="text-xs font-bold text-primary mt-2">${b.holder_label ? "Pass de " + _btEscapeHtml(b.holder_label) : "Présentez ce code à l'entrée"}</p>
+                 </div>`;
+         } else {
+           corps = `<div class="bg-orange-50/50 rounded-3xl p-6 text-center border border-dashed border-orange-200">
+                   <p class="text-sm font-bold text-gray-800">Confirmez le paiement sur votre téléphone pour obtenir votre QR code.</p>
+                   <p class="text-xs text-gray-500 mt-1">Sans confirmation sous 15 minutes, la place est libérée et rien n'est débité.</p>
+                 </div>`;
+         }
          return `${header}
-           <div class="bg-white p-6 rounded-[2.5rem] mb-4 border ${multi ? "border-primary/20" : "border-gray-100"} shadow-sm relative overflow-hidden" data-ticket="${b.ticket_id}">
+           <div class="bg-white p-5 sm:p-6 rounded-[2rem] mb-4 border ${multi && !annule ? "border-primary/20" : "border-gray-100"} shadow-sm relative overflow-hidden ${annule ? "opacity-90" : ""}" data-ticket="${b.ticket_id}">
              <div class="flex justify-between items-start gap-3 mb-3">
                <div class="min-w-0">
                  <h3 class="font-black text-xl text-gray-900 leading-tight">${_btEscapeHtml(b.event_title)}</h3>
                  <p class="text-sm font-bold text-gray-500 mt-1">📍 ${_btEscapeHtml(b.event_location) || "Lieu à confirmer"}</p>
-                 <p class="text-xs font-bold text-primary mt-1">${_btEscapeHtml(dateLabel(b.event_date))}</p>
+                 <p class="text-xs font-bold text-primary mt-1">${_btEscapeHtml(dateCourte(b.event_date))}</p>
                </div>
-               <span class="${state[1]} px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest shrink-0">${state[0]}</span>
+               <span class="${state[1]} px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest shrink-0">${_btEscapeHtml(state[0])}</span>
              </div>
              <div class="flex items-center justify-between text-gray-900 mb-4">
                <span class="text-sm font-bold text-gray-500">${_btEscapeHtml(label)}</span>
-               <span class="font-black">${nb(b.price)} FCFA</span>
+               <span class="font-black whitespace-nowrap">${formatPrice(b.price)}</span>
              </div>
-             ${showQrCode
-               ? `<div class="bg-gray-50 rounded-3xl p-6 flex flex-col items-center border border-dashed border-gray-200">
-                   <img data-bt-qr="${qrValue}" data-bt-qr-size="320" class="w-40 h-40 mb-4 rounded-xl shadow-inner bg-white p-2" alt="QR Code" />
-                   <p class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">ID: ${b.qr_hash.substring(0, 8)}</p>
-                   <p class="text-xs font-bold text-primary mt-2">${b.holder_label ? "Pass de " + _btEscapeHtml(b.holder_label) : "Présentez ce code à l'entrée"}</p>
-                 </div>`
-               : `<div class="bg-orange-50/50 rounded-3xl p-8 text-center border border-dashed border-orange-200">
-                   <p class="text-sm font-bold text-gray-800">Finalisez votre achat pour obtenir votre QR Code</p>
-                 </div>`}
+             ${corps}
              ${actions}
            </div>`;
-       })
-       .join("");
+     };
+     const rendu = (liste) => { const lo = { ref: null }; return liste.map((b) => carte(b, lo)).join(""); };
+
+     container.innerHTML = bandeauHorsLigne
+       + (aVenir.length ? rendu(aVenir) : `<div class="bg-white p-6 rounded-2xl text-center border border-gray-100 shadow-sm mb-4"><p class="font-bold text-gray-500">Aucun billet à venir.</p></div>`)
+       + (passes.length ? `<details class="mt-6"><summary class="cursor-pointer text-sm font-bold text-gray-500 px-1 py-2">Événements passés (${passes.length})</summary><div class="mt-3">${rendu(passes)}</div></details>` : "");
      window._mesBillets = billetsActifs;
      bindTicketActions(container);
    } catch (e) {
-     container.innerHTML = `<div class="bg-red-50 p-4 rounded-xl text-red-600 font-bold text-sm text-center">Erreur de chargement</div>`;
+     container.innerHTML = `<div class="bg-red-50 p-4 rounded-xl text-red-600 font-bold text-sm text-center">Impossible de charger vos billets. Vérifiez votre connexion et réessayez.</div>`;
    }
  }
 

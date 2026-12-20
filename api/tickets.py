@@ -60,6 +60,21 @@ def my_tickets(db: Session = Depends(get_db), current_user: User = Depends(get_c
     orders = {}
     for t in sorted(tickets, key=lambda x: x.id):
         orders.setdefault(t.payment_ref or "t%d" % t.id, []).append(t.id)
+    # Lot M1 : remboursement d'un billet annulé (événement annulé, paiement tardif) visible du fan
+    from models.refund import RefundRequest
+    remb = {}
+    ids_annules = [t.id for t in tickets if (t.payment_status or "").startswith("annule_rembourse")]
+    if ids_annules:
+        for r in (db.query(RefundRequest).filter(RefundRequest.ticket_id.in_(ids_annules))
+                  .order_by(RefundRequest.id).all()):
+            remb[r.ticket_id] = r                               # la plus récente l'emporte
+    def _remboursement(t):
+        r = remb.get(t.id)
+        if not r:
+            return None
+        tel = (r.phone_number or "")
+        return {"status": r.status, "amount": r.amount, "paid_at": utc_iso(r.paid_at),
+                "phone_end": tel[-2:] if len(tel) >= 2 else ""}
     return [{
         "ticket_id": t.id,
         "qr_hash": t.qr_hash,
@@ -80,6 +95,7 @@ def my_tickets(db: Session = Depends(get_db), current_user: User = Depends(get_c
         "tier_name": t.tier_name,
         "holder_label": t.holder_label,
         "shared_at": t.shared_at,
+        "refund": _remboursement(t),
     } for t in tickets]
 
 

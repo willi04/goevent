@@ -70,7 +70,7 @@
       }
     </style>
     <script src="auth-guard.js?v=2026112903"></script>
-    <link rel="stylesheet" href="/css/tw-site.css?v=2026121004" />
+    <link rel="stylesheet" href="/css/tw-site.css?v=2026122001" />
   </head>
   <body
     class="bg-gray-50 font-body text-on-surface antialiased pt-14 md:pt-20 flex flex-col min-h-screen"
@@ -165,10 +165,7 @@
             <span class="material-symbols-outlined opacity-70">rocket_launch</span>
             Promotion
           </a>
-          <a href="#" id="mo-link-followers-drawer" data-on-click="showSection('followers'); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3.5 p-4 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
-            <span class="material-symbols-outlined opacity-70">groups</span>
-            Abonnés
-          </a>
+          <!-- Lot M1 : « Abonnés » retiré du menu tant que la section n'existe pas (« Bientôt disponible ») -->
           <a href="#" id="mo-link-audience-drawer" data-on-click="showSection('audience'); toggleMobileMenu();" class="mo-link-drawer flex items-center gap-3.5 p-4 rounded-2xl text-[15px] font-semibold text-gray-600 hover:bg-gray-50 transition-all">
             <span class="material-symbols-outlined opacity-70">groups_2</span>
             Audience
@@ -199,9 +196,7 @@
           <div
             class="w-10 h-10 rounded-full lush-gradient flex items-center justify-center font-bold text-white text-sm overflow-hidden shrink-0"
             id="sb-avatar"
-          >
-            ?
-          </div>
+          ></div>
           <div class="min-w-0">
             <p class="font-bold text-sm truncate dyn-user-name" id="sb-name">
               Chargement...
@@ -241,13 +236,6 @@
           <button class="sb-link" id="link-finance" data-on-click="showSection('finance')">
           <span class="material-symbols-outlined">account_balance_wallet</span>Finances & Retraits
         </button>
-          <button
-            class="sb-link"
-            id="link-followers"
-            data-on-click="showSection('followers')"
-          >
-            <span class="material-symbols-outlined">groups</span>Abonnés
-          </button>
           
           <button class="sb-link" id="link-team" data-on-click="showSection('team')">
             <span class="material-symbols-outlined">badge</span>Mon Équipe
@@ -272,7 +260,7 @@
       </aside>
 
       <main
-        class="flex-1 md:ml-64 flex flex-col min-h-[calc(100vh-64px)] md:pt-0"
+        class="flex-1 min-w-0 md:ml-64 flex flex-col min-h-[calc(100vh-64px)] md:pt-0"
       >
         <div
           class="flex-1 p-4 sm:p-6 md:p-8 max-w-6xl mx-auto w-full pb-28 md:pb-8"
@@ -303,12 +291,13 @@
             <!-- Lot I : jour J (événement dans les 24 h ou en cours) → accès direct au scanner -->
             <div id="jourj-banner" class="hidden space-y-3"></div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 md:gap-5">
               <div class="bg-white p-5 md:p-6 rounded-3xl shadow-sm border border-gray-100 flex items-center justify-between sm:block relative overflow-hidden group">
                 <div class="absolute -right-4 -top-4 w-16 h-16 bg-blue-50 group-hover:bg-blue-100/50 rounded-full group-hover:scale-[2.5] transition-all duration-500"></div>
                 <div class="relative z-10 sm:mb-2">
-                  <p class="text-[10px] sm:text-[12px] font-bold text-gray-400 uppercase tracking-wider">Billets vendus</p>
+                  <p class="text-[10px] sm:text-[12px] font-bold text-gray-400 uppercase tracking-wider sm:pr-10">Billets payés</p>
                   <p id="s-sold" class="text-3xl md:text-4xl font-black font-headline tracking-tight text-gray-900 mt-1">0</p>
+                  <p id="s-sold-sub" class="text-[11px] font-medium text-gray-400 mt-1"></p>
                 </div>
                 <div class="p-2 sm:p-1.5 bg-blue-50 text-blue-700 rounded-xl sm:absolute sm:top-6 sm:right-6 z-10">
                   <span class="material-symbols-outlined text-2xl sm:text-base">local_activity</span>
@@ -318,8 +307,9 @@
               <div class="bg-white p-5 md:p-6 rounded-3xl shadow-sm border border-gray-100 flex items-center justify-between sm:block relative overflow-hidden group">
                 <div class="absolute -right-4 -top-4 w-16 h-16 bg-orange-50 group-hover:bg-orange-100/50 rounded-full group-hover:scale-[2.5] transition-all duration-500"></div>
                 <div class="relative z-10 sm:mb-2">
-                  <p class="text-[10px] sm:text-[12px] font-bold text-gray-400 uppercase tracking-wider">Événements</p>
+                  <p class="text-[10px] sm:text-[12px] font-bold text-gray-400 uppercase tracking-wider sm:pr-10">Événements</p>
                   <p id="s-events" class="text-3xl md:text-4xl font-black font-headline tracking-tight text-gray-900 mt-1">0</p>
+                  <p id="s-events-sub" class="text-[11px] font-medium text-gray-400 mt-1"></p>
                 </div>
                 <div class="p-2 sm:p-1.5 bg-orange-50 text-orange-700 rounded-xl sm:absolute sm:top-6 sm:right-6 z-10">
                   <span class="material-symbols-outlined text-2xl sm:text-base">stadium</span>
@@ -329,8 +319,9 @@
               <div class="bg-white p-5 md:p-6 rounded-3xl shadow-sm border border-gray-100 flex items-center justify-between sm:block relative overflow-hidden group">
                 <div class="absolute -right-4 -top-4 w-16 h-16 bg-amber-50 group-hover:bg-amber-100/50 rounded-full group-hover:scale-[2.5] transition-all duration-500"></div>
                 <div class="relative z-10 sm:mb-2">
-                  <p class="text-[10px] sm:text-[12px] font-bold text-gray-400 uppercase tracking-wider">Solde disponible</p>
-                  <p id="s-available" class="text-2xl md:text-3xl font-black font-headline tracking-tight text-gray-900 mt-1">0 FCFA</p>
+                  <p class="text-[10px] sm:text-[12px] font-bold text-gray-400 uppercase tracking-wider sm:pr-10">Disponible au retrait</p>
+                  <p id="s-available" class="text-2xl md:text-xl 2xl:text-2xl font-black font-headline tracking-tight text-gray-900 mt-1 whitespace-nowrap">0 FCFA</p>
+                  <p id="s-available-sub" class="text-[11px] font-medium text-gray-400 mt-1"></p>
                 </div>
                 <div class="p-2 sm:p-1.5 bg-amber-50 text-amber-600 rounded-xl sm:absolute sm:top-6 sm:right-6 z-10">
                   <span class="material-symbols-outlined text-2xl sm:text-base">account_balance_wallet</span>
@@ -340,8 +331,9 @@
               <div class="bg-white p-5 md:p-6 rounded-3xl border border-transparent lush-gradient text-white flex items-center justify-between sm:block relative overflow-hidden shadow-lg shadow-primary/20">
                 <div class="absolute -right-4 -top-4 w-16 h-16 bg-white/10 rounded-full scale-[1.5] group-hover:scale-[2.5] transition-all duration-500"></div>
                 <div class="relative z-10 sm:mb-2">
-                  <p class="text-[10px] sm:text-[12px] font-bold text-white/80 uppercase tracking-wider">Revenus générés (Cumul)</p>
-                  <p id="s-rev" class="text-2xl md:text-3xl font-black font-headline tracking-tight mt-1">0 FCFA</p>
+                  <p class="text-[10px] sm:text-[12px] font-bold text-white/80 uppercase tracking-wider sm:pr-10">Votre part nette (cumul)</p>
+                  <p id="s-rev" class="text-2xl md:text-xl 2xl:text-2xl font-black font-headline tracking-tight mt-1 whitespace-nowrap">0 FCFA</p>
+                  <p id="s-rev-sub" class="text-[11px] font-medium text-white/70 mt-1"></p>
                 </div>
                 <div class="p-2 sm:p-1.5 bg-white/20 text-white rounded-xl sm:absolute sm:top-6 sm:right-6 z-10">
                   <span class="material-symbols-outlined text-2xl sm:text-base">payments</span>
@@ -362,7 +354,7 @@
             <!-- Promo simulateur (composant centralisé bt-api.js) -->
             <div id="simulator-promo" class="mt-6 md:mt-8"></div>
           </div>
-          <div id="sec-finance" class="hidden pt-16 space-y-6 md:space-y-8">
+          <div id="sec-finance" class="hidden space-y-6 md:space-y-8">
             <div class="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-4">
               <div>
                 <h2 class="text-2xl md:text-3xl font-extrabold font-headline tracking-tight text-gray-900">
@@ -398,7 +390,7 @@
                 </div>
             </div>
           </div>
-          <div id="sec-events" class="hidden pt-16 space-y-6 md:space-y-8">
+          <div id="sec-events" class="hidden space-y-6 md:space-y-8">
             <div
               class="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-4"
             >
@@ -1230,7 +1222,6 @@
                   <select id="aud-filter-status" data-on-change="reloadAudience()" class="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 focus:ring-2 focus:ring-primary/20 outline-none">
                     <option value="">Tous (commerciaux)</option>
                     <option value="paye">Payé OM</option>
-                    <option value="paye_cash">Payé cash</option>
                     <option value="en_attente_om">En attente OM</option>
                   </select>
                 </div>
@@ -1295,7 +1286,7 @@
                   <div class="relative mb-4">
                     <img
                       id="settings-avatar-preview"
-                      src="https://ui-avatars.com/api/?name=Org&background=00502c&color=fff"
+                      src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='32' fill='%2300502c'/%3E%3C/svg%3E"
                       class="w-24 h-24 md:w-32 md:h-32 rounded-full object-cover shadow-md border-4 border-white"
                     />
                   </div>
@@ -1486,9 +1477,9 @@
     <!-- ✅ BOTTOM NAV MOBILE (md:hidden gérée dans la fonction) -->
     <div id="bottom-nav-mobile"></div>
     
-    <script src="bt-api.js?v=2026121003"></script>
+    <script src="bt-api.js?v=2026122001"></script>
     <script src="pwa.js"></script>
-    <script src="/js/organisation_dashboard-1.js?v=2026121004"></script>
+    <script src="/js/organisation_dashboard-1.js?v=2026122001"></script>
     
     <!-- ═══ MODALE DE PARTAGE ═══ -->
     <div id="share-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 items-center justify-center p-4 hidden">

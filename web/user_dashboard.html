@@ -69,7 +69,7 @@
       }
     </style>
     <script src="auth-guard.js?v=2026112903"></script>
-    <link rel="stylesheet" href="/css/tw-site.css?v=2026121004" />
+    <link rel="stylesheet" href="/css/tw-site.css?v=2026122001" />
   </head>
   <body
     class="bg-gray-50 font-body text-on-surface antialiased pt-14 md:pt-20 flex flex-col min-h-screen overflow-x-hidden"
@@ -242,7 +242,7 @@
       </aside>
 
       <main
-        class="flex-1 md:ml-64 flex flex-col min-h-[calc(100vh-64px)] md:pt-0"
+        class="flex-1 min-w-0 md:ml-64 flex flex-col min-h-[calc(100vh-64px)] md:pt-0"
       >
         <div class="flex-1 p-4 sm:p-6 md:p-8 max-w-6xl mx-auto w-full">
           <div id="sec-dash">
@@ -260,14 +260,6 @@
                   Prêt pour votre prochaine immersion culturelle ?
                 </p>
               </div>
-              <span
-                class="inline-flex w-fit items-center gap-2 bg-white border border-green-200 px-3 py-1.5 rounded-full text-xs font-bold text-green-700 shadow-sm"
-              >
-                <span
-                  class="w-2 h-2 bg-green-500 rounded-full animate-pulse"
-                ></span>
-                Orange Money Actif
-              </span>
             </div>
 
             <!-- EMPLACEMENT : haut du tableau de bord fan (back-office → Emplacements) -->
@@ -386,35 +378,22 @@
             <h2
               class="text-2xl font-extrabold font-headline mb-6 text-gray-900"
             >
-              Paiements Orange Money
+              Mes paiements
             </h2>
-          <div class="flex items-center gap-4 mb-6">
+            <div class="max-w-2xl bg-white rounded-2xl p-5 md:p-6 shadow-sm border border-gray-100">
+              <div class="flex items-center gap-4 mb-4">
                 <img
                   src="icons/orange-money-log[1].png"
-                  class="w-14 h-14 rounded-2xl object-contain shadow-sm"
+                  class="w-12 h-12 rounded-2xl object-contain shadow-sm"
                   alt="Orange Money"
                   data-on-error="imgOmLogo(this)"
                 />
-                <div>
-                  <p class="font-bold text-gray-900">Orange Money RCA</p>
-                  <p class="text-sm text-gray-500">
-                    Moyen de paiement principal
-                  </p>
-                  <span
-                    class="inline-flex items-center gap-1 text-xs font-bold text-green-700 bg-green-50 px-2 py-0.5 rounded-full mt-1"
-                    >✓ Connecté</span
-                  >
-                </div>
-              </div>
-              <div class="bg-gray-50 rounded-xl p-4 border border-gray-100">
                 <p class="text-sm text-gray-600">
-                  Vos paiements passent par <strong class="text-gray-900">Orange Money via NGSER</strong>, notre partenaire sécurisé. Après chaque réservation, vous recevez un lien de paiement à confirmer directement sur votre téléphone. Aucun code USSD à composer.
+                  Vos paiements passent par <strong class="text-gray-900">Orange Money via NGSER</strong>, notre partenaire sécurisé. Après chaque réservation, vous confirmez le paiement directement sur votre téléphone. Aucun code USSD à composer.
                 </p>
               </div>
-              <div id="pay-history" class="mt-4">
-                <p class="text-center text-gray-400 text-sm py-6">
-                  Aucune transaction récente
-                </p>
+              <div id="pay-history" class="divide-y divide-gray-100 border-t border-gray-100">
+                <p class="text-center text-gray-400 text-sm py-6">Chargement…</p>
               </div>
             </div>
           </div>
@@ -453,7 +432,7 @@
                   <div class="relative mb-4">
                     <img
                       id="settings-avatar-preview"
-                      src="https://ui-avatars.com/api/?name=User&background=00502c&color=fff"
+                      src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='32' fill='%2300502c'/%3E%3C/svg%3E"
                       class="w-32 h-32 rounded-full object-cover shadow-md border-2 border-white"
                     />
                   </div>
@@ -650,9 +629,9 @@
     <!-- ✅ BOTTOM NAV MOBILE (md:hidden gérée dans la fonction) -->
     <div id="bottom-nav-mobile"></div>
     
-    <script src="bt-api.js?v=2026121003"></script>
+    <script src="bt-api.js?v=2026122001"></script>
     <script src="pwa.js"></script>
-    <script src="/js/user_dashboard-1.js?v=2026121002"></script>
+    <script src="/js/user_dashboard-1.js?v=2026122001"></script>
       <!-- Contenu éditable depuis le back-office (après bt-api.js : réutilise BT_API) -->
     <script src="cms.js?v=2026112908" defer></script>
 </body>

@@ -19,6 +19,7 @@ from models.ticket import Ticket
 from models.user import User
 from models.payment import Payment, PayoutRequest
 from core.payouts import cagnottes_retirables, controle_retrait, finances
+from core import event_report
 from core.advances import AVANCE, controle_avance, etat_avances
 from core.founders import evenements_fondateurs
 from core.email import envoyer_alerte_annulation_admin, envoyer_alerte_numero_retrait, envoyer_alerte_retrait_admin
@@ -168,6 +169,7 @@ def organizer_stats(db: Session = Depends(get_db), current_user: User = Depends(
                     motifs_refus[eid] = note
     montants = finances(db, events, {eid for eid, st in annulations.items() if st == "traite"})
     avances = etat_avances(db, current_user.id, events, montants, annulations)   # lot L
+    detail = event_report.details(db, events)                                     # lot M2
 
     # Tri par event_date DESC (plus proche/futur d'abord, passés à la fin).
     # Cohérent avec le tri appliqué côté front dans organisation_dashboard.html
@@ -194,6 +196,8 @@ def organizer_stats(db: Session = Depends(get_db), current_user: User = Depends(
             "cancellation_note": motifs_refus.get(e.id) if annulations.get(e.id) == "rejete" else None,
             "founder_offer": e.id in fondateurs,             # commission organisateur 0 % (lot D)
             "advance": avances[e.id],                        # avance sur recettes (lot L)
+            "tiers_sales": detail[e.id]["tiers"],            # ventes par catégorie (lot M2)
+            "checkin": detail[e.id]["checkin"],              # entrées : scannés / valides (lot M2)
             "fill_rate": round(e.seats_sold / e.total_seats * 100, 1) if e.total_seats else 0,
         })
 
@@ -212,6 +216,27 @@ def organizer_stats(db: Session = Depends(get_db), current_user: User = Depends(
         "org_type": current_user.org_type or current_user.role,
         "events": events_data,
     }
+
+
+# ── RELEVÉ DE VENTES (lot M2) ───────────────────────────────────
+@router.get("/organizer/events/{event_id}/statement.csv")
+@limiter.limit("30/hour", key_func=user_key)
+def event_statement(request: Request, event_id: int, db: Session = Depends(get_db),
+                    current_user: User = Depends(get_current_organizer)):
+    """Relevé CSV d'un de ses événements : récapitulatif (mêmes montants que « Gérer l'événement »)
+    et une ligne par billet délivré, sans nom ni numéro d'acheteur."""
+    from fastapi.responses import Response
+    event = db.query(Event).filter(Event.id == event_id, Event.organizer_id == current_user.id).first()
+    if not event:
+        raise HTTPException(404, "Événement introuvable")
+    annule = db.query(CancellationRequest.id).filter(CancellationRequest.event_id == event.id,
+                                                     CancellationRequest.status == "traite").first() is not None
+    f = finances(db, [event], {event.id} if annule else set())[event.id]
+    contenu = event_report.releve_csv(db, event, f, current_user.org_name or current_user.full_name or "")
+    nom = re.sub(r"[^A-Za-z0-9]+", "_", event.title or "evenement").strip("_")[:40] or "evenement"
+    return Response(contenu.encode("utf-8"), media_type="text/csv; charset=utf-8", headers={
+        "Content-Disposition": 'attachment; filename="releve_%s_%s.csv"' % (nom, datetime.utcnow().strftime("%Y%m%d")),
+        "Cache-Control": "no-store"})
 
 
 # ── DEMANDE D'ANNULATION ────────────────────────────────────────

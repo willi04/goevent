@@ -199,6 +199,9 @@ passages espacés de 4 à 8 h). Déclenchement manuel : *Run workflow*
       ambiguë / ne pas relancer » : ne PAS recliquer** (cf. incident
       « Retrait bloqué en cours »).
 - [ ] Requêtes de cohérence (section Monitoring) : toutes à 0.
+- [ ] Retirer l'annonce « Le paiement Orange Money arrive très bientôt » du tableau
+      de bord organisateur (`web/js/organisation_dashboard-1.js`, bloc « TEMP »),
+      puis monter le `?v=` du script et `APP_VERSION` (web/sw.js).
 
 **Les 24 h suivantes**
 - [ ] Sentry ouvert en permanence, logs Render filtrés sur `🚨` et `❌`.
@@ -660,14 +663,15 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
 
 ### Content-Security-Policy du front
 
-Livrée en `Content-Security-Policy-Report-Only` (29/11/2026) : rien n'est
-bloqué, chaque violation part dans Sentry (projet front, onglet Issues, type
-« CSP »). Depuis le lot 7 (29/11/2026), `script-src 'self'` sans
+Livrée en `Content-Security-Policy-Report-Only` (29/11/2026), **en mode bloquant
+depuis le 18/12/2026** (clé `Content-Security-Policy`, commit 4a9d2b0) : une ressource
+hors politique est refusée par le navigateur et la violation part dans Sentry
+(projet front, onglet Issues, titre « Blocked … »). Retour arrière : renommer la clé
+en `Content-Security-Policy-Report-Only`. Depuis le lot 7 (29/11/2026), `script-src 'self'` sans
 `'unsafe-inline'` : une violation `script-src-elem` / `script-src-attr` signale
-un script ou un `on*=` en ligne oublié (la CI `actions.py` doit l'empêcher). Passage en mode bloquant après une à deux semaines sans violation
-légitime : dans `web/vercel.json`, renommer la clé en
-`Content-Security-Policy` (même valeur). Une violation venant d'une extension
-de navigateur (`chrome-extension://…`, `moz-extension://…`) est à ignorer.
+un script ou un `on*=` en ligne oublié (la CI `actions.py` doit l'empêcher). Une
+violation venant d'une extension de navigateur (`chrome-extension://…`,
+`moz-extension://…`) est à ignorer.
 
 ### Logs à surveiller (Render)
 

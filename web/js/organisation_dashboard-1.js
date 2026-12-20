@@ -426,7 +426,7 @@
    if (!jourJ.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
    box.innerHTML = jourJ.map((e) => {
      const d = new Date(e.event_date);
-     const heure = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+     const heure = d.toLocaleTimeString("fr-FR", { timeZone: "Africa/Bangui", hour: "2-digit", minute: "2-digit" }).replace(":", "h");
      const quand = d.getTime() <= now ? "En cours depuis " + heure
        : (d.toDateString() === new Date().toDateString() ? "Aujourd'hui à " : "Demain à ") + heure;
      const vendus = Number(e.seats_sold) || 0;
@@ -435,7 +435,7 @@
          <div class="min-w-0">
            <p class="text-[11px] font-bold uppercase tracking-widest text-white/70">Jour J</p>
            <p class="text-lg font-black font-headline truncate">${_btEscapeHtml(e.title)}</p>
-           <p class="text-sm text-white/80 font-medium">${quand} · ${vendus.toLocaleString("fr-FR")} billet(s)</p>
+           <p class="text-sm text-white/80 font-medium">${quand} · ${e.checkin && e.checkin.valid != null ? nbO(e.checkin.scanned) + " entrée(s) sur " + nbO(e.checkin.valid) + " billet(s)" : nbO(vendus) + " billet(s)"}</p>
            <p class="text-xs text-white/70 mt-1">Ouvrez le scanner une fois avec du réseau avant l'ouverture des portes : la liste des billets se télécharge sur le téléphone.</p>
          </div>
          <a href="${lienScanner(e.id)}" class="shrink-0 bg-white text-[#00502c] px-5 py-3 rounded-2xl font-bold text-[15px] flex items-center justify-center gap-2 active:scale-95 transition-all">
@@ -1008,7 +1008,7 @@
      const eventTermine = !!(eventDate && eventDate <= now);
      const statutAnnulation = eventData?.cancellation_status || null;   // null | en_attente | traite
      const f = eventData?.finances || {};
-     const fcfa = (n) => Math.round(n || 0).toLocaleString("fr-FR") + " FCFA";
+     const fcfa = fcfaO;   // lot M2 : même format que le tableau de bord (« 500 000 FCFA »)
      const dispo = f.available_fcfa || 0;
 
      // Bouton de retrait : état donné par le serveur (lot H1, core/payouts.finances).
@@ -1040,11 +1040,11 @@
            ${ligne("Billets payés", (f.tickets_paid || 0).toLocaleString("fr-FR") + (f.tickets_free ? " (+ " + f.tickets_free + " gratuit" + (f.tickets_free > 1 ? "s" : "") + ")" : ""))}
            ${f.tickets_comp ? ligne("Invitations offertes", String(f.tickets_comp)) : ""}
            ${ligne("Ventes (prix des billets)", fcfa(f.gross_fcfa))}
-           ${ligne("Commission GoEvent (" + taux + " %)", "- " + fcfa(f.organizer_fee_fcfa), "text-red-500")}
+           ${ligne("Commission GoEvent (" + taux + " %)", "−\u00a0" + fcfa(f.organizer_fee_fcfa), "text-red-500")}
            <div class="w-full h-px bg-gray-200"></div>
            ${ligne("Votre part", fcfa(f.net_fcfa), "text-gray-900")}
-           ${f.paid_out_fcfa ? ligne("Déjà versé", "- " + fcfa(f.paid_out_fcfa)) : ""}
-           ${f.in_progress_fcfa ? ligne("Retrait en cours", "- " + fcfa(f.in_progress_fcfa), "text-amber-700") : ""}
+           ${f.paid_out_fcfa ? ligne("Déjà versé", "−\u00a0" + fcfa(f.paid_out_fcfa)) : ""}
+           ${f.in_progress_fcfa ? ligne("Retrait en cours", "−\u00a0" + fcfa(f.in_progress_fcfa), "text-amber-700") : ""}
            ${f.tickets_pending ? `<p class="text-[11px] text-gray-400">${f.tickets_pending} paiement(s) en cours, pas encore comptés.</p>` : ""}
          </div>`;
      // Avance sur recettes (lot L) : affichée seulement si GoEvent l'a ouverte pour ce compte ;
@@ -1067,6 +1067,39 @@
        }
        blocAvance = `<div class="bg-blue-50 rounded-2xl p-4 border border-blue-100 mb-4 text-left">${tete}${corps}</div>`;
      }
+     // Lot M2 : ventes par catégorie (payés / offerts / en cours, capacité) et entrées du jour J
+     const ventesCat = eventData?.tiers_sales || [];
+     const blocCategories = ventesCat.length ? `
+         <div class="bg-white rounded-2xl p-4 border border-gray-100 mb-4 text-left space-y-3">
+           <p class="text-sm font-bold text-gray-900">Ventes par catégorie</p>
+           ${ventesCat.map((c) => {
+             const occupe = (c.paid || 0) + (c.free || 0) + (c.comp || 0);
+             const pct = c.seats ? Math.min(100, Math.round((occupe + (c.pending || 0)) / c.seats * 100)) : null;
+             const detail = [(c.paid || 0) + " payé" + (c.paid > 1 ? "s" : ""),
+                             c.free ? c.free + " gratuit" + (c.free > 1 ? "s" : "") : "",
+                             c.comp ? c.comp + " offert" + (c.comp > 1 ? "s" : "") : "",
+                             c.pending ? c.pending + " en cours" : ""].filter(Boolean).join(" · ");
+             return `<div>
+               <div class="flex justify-between gap-3 text-sm">
+                 <span class="font-bold text-gray-800 truncate">${_btEscapeHtml(c.name || "Billets")}${Number(c.price) > 0 ? ' <span class="font-medium text-gray-400">· ' + nbO(c.price) + "&nbsp;F</span>" : ""}</span>
+                 <span class="font-black text-gray-900 shrink-0">${nbO(occupe)}${c.seats ? ' <span class="text-gray-400 font-bold">/ ' + nbO(c.seats) + "</span>" : ""}</span>
+               </div>
+               ${pct !== null ? `<div class="mt-1.5 h-1.5 rounded-full bg-gray-100 overflow-hidden"><div class="h-full bg-primary rounded-full" style="width:${pct}%"></div></div>` : ""}
+               <p class="text-[11px] text-gray-500 mt-1">${_btEscapeHtml(detail)}${c.gross_fcfa ? " · ventes " + fcfaO(c.gross_fcfa) : ""}</p>
+             </div>`;
+           }).join("")}
+         </div>` : "";
+     const ck = eventData?.checkin || {};
+     const blocEntrees = (evenementControlable(eventData) || ck.scanned) && ck.valid ? `
+         <div class="bg-white rounded-2xl p-4 border border-gray-100 mb-4 text-left">
+           <div class="flex items-center justify-between gap-3">
+             <p class="text-sm font-bold text-gray-900">Entrées</p>
+             <button data-on-click="rafraichirEntrees(${Number(eventId) || 0})" class="text-xs font-bold text-primary flex items-center gap-1"><span class="material-symbols-outlined text-[16px]">refresh</span>Actualiser</button>
+           </div>
+           <p class="mt-1 text-2xl font-black text-gray-900">${nbO(ck.scanned)} <span class="text-sm font-bold text-gray-400">/ ${nbO(ck.valid)} billets</span></p>
+           <div class="mt-1.5 h-1.5 rounded-full bg-gray-100 overflow-hidden"><div class="h-full bg-primary rounded-full" style="width:${Math.min(100, Math.round(ck.scanned / ck.valid * 100))}%"></div></div>
+           <p class="text-[11px] text-gray-500 mt-1">${ck.last_scan_at ? "Dernière entrée enregistrée à " + new Date(ck.last_scan_at).toLocaleTimeString("fr-FR", { timeZone: TZ_ORG, hour: "2-digit", minute: "2-digit" }).replace(":", "h") + ". " : ""}Les entrées faites hors ligne apparaissent après synchronisation du scanner.</p>
+         </div>` : "";
      const peutModifier = !eventTermine && eventData?.is_active !== false && statutAnnulation !== "traite";
      const enPause = !!eventData?.sales_paused;
      const blocVentes = peutModifier ? `
@@ -1114,10 +1147,12 @@
      } else {
        blocAnnulation = `
            <div class="w-full py-3 px-4 rounded-xl bg-gray-50 text-gray-500 text-center text-sm border border-gray-100">
-             <span class="material-symbols-outlined text-[16px] align-middle">info</span> Cet événement est terminé
+             <span class="material-symbols-outlined text-[16px] align-middle">info</span> ${evenementControlable(eventData) ? "Événement en cours" : "Cet événement est terminé"}
            </div>`;
      }
-     const dateInfo = eventDate ? `<p class="text-xs text-gray-500 mt-2">📅 ${eventTermine ? 'Terminé le' : 'Prévu le'} ${eventDate.toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' })}</p>` : '';
+     // Lot M2 : « En cours » pendant les 12 h suivant le début (avant : « Terminé » dès l'ouverture des portes)
+     const enCours = eventTermine && evenementControlable(eventData);
+     const dateInfo = eventDate ? `<p class="text-xs text-gray-500 mt-2">📅 ${enCours ? 'En cours depuis le' : eventTermine ? 'Terminé le' : 'Prévu le'} ${eventDate.toLocaleDateString('fr-FR', { timeZone: TZ_ORG, day: '2-digit', month: 'long', year: 'numeric' })}${enCours ? " à " + eventDate.toLocaleTimeString("fr-FR", { timeZone: TZ_ORG, hour: "2-digit", minute: "2-digit" }).replace(":", "h") : ""}</p>` : '';
  
      const modalContent = `
        <div class="text-center p-2">
@@ -1134,6 +1169,8 @@
            ${f.payout_opens_at && new Date(f.payout_opens_at) > now ? '<p class="text-xs text-amber-600 mt-2 font-medium relative z-10">⏳ Retrait possible à partir du ' + new Date(f.payout_opens_at).toLocaleDateString('fr-FR') + '</p>' : ''}
          </div>
          ${blocMontants}
+         ${blocCategories}
+         ${blocEntrees}
          ${blocAvance}
  
          ${eventData?.founder_offer ? `
@@ -1159,6 +1196,11 @@
            <span class="material-symbols-outlined text-[20px]">share</span>
            Partager l'événement
          </button>
+         ${eventData?.has_sales ? `
+         <button data-on-click="telechargerReleve(${Number(eventId) || 0})" class="w-full py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 bg-gray-100 text-gray-800 hover:bg-gray-200 active:scale-95 mb-3">
+           <span class="material-symbols-outlined text-[20px]">download</span>
+           Télécharger le relevé de ventes (CSV)
+         </button>` : ""}
          
          ${blocAnnulation}
        </div>
@@ -2677,6 +2719,37 @@
    }
  }
 
+// Lot M2 : entrées actualisées (stats rechargées, fenêtre rouverte au même endroit)
+async function rafraichirEntrees(eventId) {
+  await loadOrganizerStats();
+  const e = (window.lastOrganizerStats?.events || []).find((x) => x.id === eventId);
+  document.querySelectorAll(".bt-overlay").forEach((o) => o.remove());
+  if (e) ouvrirGestionEvenement(e.id, e.title, e.cagnotte);
+}
+
+// Lot M2 : relevé de ventes CSV (comptabilité, litiges), sans données personnelles des acheteurs
+async function telechargerReleve(eventId) {
+  try {
+    const res = await btFetchRaw("/organizer/events/" + Number(eventId) + "/statement.csv");
+    if (!res) return;
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.detail || "Erreur " + res.status);
+    }
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const m = (res.headers.get("Content-Disposition") || "").match(/filename="?([^"]+)"?/);
+    a.href = url;
+    a.download = m ? m[1] : "releve_ventes.csv";
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    window.URL.revokeObjectURL(url);
+    btToast("Relevé téléchargé.", "success");
+  } catch (err) {
+    btToast(err.message || "Téléchargement impossible", "error");
+  }
+}
+
 // Gestion financière (lot 7) : identifiants et titre lus depuis le bouton / le contexte en mémoire,
 // jamais réinjectés dans un attribut d'action (plus d'échappement de guillemets à la main).
 function ouvrirGestionEvenementBtn(btn) {
@@ -2930,6 +3003,7 @@ function copyPromoLinkById(id) {
 
 // Actions data-on-* de la page (docs/05, « Actions déclaratives »)
 window.BT_ACTIONS_LAZY = Object.assign(window.BT_ACTIONS_LAZY || {}, {
+  rafraichirEntrees: () => rafraichirEntrees, telechargerReleve: () => telechargerReleve,
   addTierRow: () => addTierRow, clearSegmentFilter: () => clearSegmentFilter,
   ouvrirEditionEvenementCtx: () => ouvrirEditionEvenementCtx, previewEditCover: () => previewEditCover,
   soumettreEdition: () => soumettreEdition, basculerVentes: () => basculerVentes,

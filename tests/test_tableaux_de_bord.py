@@ -79,3 +79,53 @@ def test_organisateur_totaux_billets_payes_et_part_nette():
     assert t["tickets_paid"] == 2 and t["tickets_free"] == 1 and t["tickets_pending"] == 1
     f = next(x for x in st["events"] if x["id"] == ev.id)["finances"]
     assert t["gross_fcfa"] == f["gross_fcfa"] and t["net_fcfa"] == f["net_fcfa"] and t["net_fcfa"] > 0
+
+
+# ── Lot M2 : ventes par catégorie, entrées, relevé ──────────────
+def test_organisateur_ventes_par_categorie_et_entrees():
+    cl = client(); orga = mkuser("organizer"); fan = mkuser("fan")
+    ev = mkevent(orga, price=3000, ticket_tiers=[{"name": "VIP", "price": 10000, "seats": 20},
+                                                 {"name": "Standard", "price": 3000}])
+    pay = lambda prix: {"amount": prix * 1.04, "base_price": prix, "platform_fee": prix * .11,
+                        "organizer_amount": prix * .93, "status": "completed"}
+    db = SessionLocal()
+    def t(tier, status="paye", method="orange_money", used=False, p=None):
+        x = Ticket(user_id=fan.id, event_id=ev.id, tier_name=tier, payment_status=status, payment_method=method,
+                   payment_ref="R-%s" % uuid.uuid4().hex[:10], is_used=used, used_at=datetime.utcnow() if used else None)
+        db.add(x); db.flush()
+        if p:
+            db.add(Payment(user_id=fan.id, ticket_id=x.id, transaction_id=x.payment_ref, **pay(p)))
+    t("VIP", used=True, p=10000); t("VIP", p=10000); t("VIP", method="courtoisie", used=True)
+    t("Standard", p=3000); t("Standard", status="en_attente_om"); t("Standard", status="echec_paiement")
+    db.commit(); db.close()
+    h = bearer(login(cl, orga).json()["access_token"])
+    e = next(x for x in cl.get("/organizer/stats", headers=h).json()["events"] if x["id"] == ev.id)
+    vip, std = e["tiers_sales"]
+    assert vip == {"name": "VIP", "price": 10000, "seats": 20, "per_ticket": 1, "paid": 2, "free": 0, "comp": 1,
+                   "pending": 0, "gross_fcfa": 20000}
+    assert std["paid"] == 1 and std["pending"] == 1 and std["seats"] is None and std["gross_fcfa"] == 3000
+    assert e["checkin"]["scanned"] == 2 and e["checkin"]["valid"] == 4 and e["checkin"]["last_scan_at"]
+
+
+def test_releve_csv_sans_donnee_personnelle_et_reserve_a_l_organisateur():
+    cl = client(); orga = mkuser("organizer", org_name="Bangui Live"); autre = mkuser("organizer")
+    fan = mkuser("fan")                                                     # « Test fan »
+    ev = mkevent(orga, price=10000)
+    db = SessionLocal(); e = db.get(Event, ev.id); e.title = "=HYPERLINK(\"x\")"; db.commit(); db.close()
+    billet(ev, fan, cash=10000, payment={"amount": 10400, "base_price": 10000, "platform_fee": 1100,
+                                          "organizer_amount": 9300, "status": "completed"})
+    billet(ev, fan, method="courtoisie", cash=0)
+    billet(ev, fan, status="en_attente_om", cash=10000)                     # absent du relevé
+    h = bearer(login(cl, orga).json()["access_token"])
+    r = cl.get("/organizer/events/%d/statement.csv" % ev.id, headers=h)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    assert "attachment" in r.headers["content-disposition"]
+    txt = r.content.decode("utf-8")
+    assert txt.startswith("\ufeff") and "Test fan" not in txt and fan.phone_number not in txt
+    assert "'=HYPERLINK" in txt                                             # pas de formule
+    lignes = [l for l in txt.splitlines() if l.split(";")[0].isdigit()]
+    assert len(lignes) == 2
+    assert lignes[0].split(";")[4:8] == ["Payé en ligne", "10000", "700", "9300"]
+    assert "Votre part (FCFA);9300" in txt
+    h2 = bearer(login(cl, autre).json()["access_token"])
+    assert cl.get("/organizer/events/%d/statement.csv" % ev.id, headers=h2).status_code == 404

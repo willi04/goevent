@@ -9,7 +9,7 @@ from core.database import SessionLocal
 from core.email_verification import adresse_billets
 from models.email_verification import EmailVerification
 from models.user import User
-from helpers import mkuser, login, bearer, phone, PIN
+from helpers import mkuser, login, bearer, phone, PIN, H_COOKIE
 from test_flux_argent import c, get
 
 
@@ -21,7 +21,7 @@ def inscrire(cl, email):
     codes = []
     with mock.patch("api.auth.envoyer_code_verification", side_effect=lambda a, n, code: codes.append((a, code))):
         r = cl.post("/auth/register", json={"phone_number": phone(), "full_name": "Test Fan", "pin_code": PIN,
-                                            "role": "fan", "email": email})
+                                            "role": "fan", "email": email}, headers=H_COOKIE)
     assert r.status_code == 200, r.text
     return r.json(), codes
 
@@ -60,8 +60,8 @@ def test_adresse_en_attente_ne_reserve_rien_et_pin_oublie_seulement_si_confirmee
     assert x.status_code == 409
     # Adresse confirmée : inscription refusée, PIN oublié envoyé
     r3 = cl.post("/auth/register", json={"phone_number": phone(), "full_name": "Test Fan", "pin_code": PIN,
-                                         "role": "fan", "email": a})
-    assert r3.status_code == 400
+                                         "role": "fan", "email": a}, headers=H_COOKIE)
+    assert r3.status_code == 400 and "email" in r3.text.lower()
     with mock.patch("api.auth.envoyer_mail_code") as m:
         cl.post("/auth/forgot-password", json={"email": a})
     assert m.called

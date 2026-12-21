@@ -10,21 +10,13 @@
  * @param {string[]|null} allowedRoles - Rôles autorisés. null = tous les connectés.
  * @param {string} redirectTo - Page de redirection si non autorisé.
  */
-// Source unique : btAuth (bt-api.js), qui gère l'ancien mode (localStorage) et le mode cookie
-// (rien en stockage : rôle lu dans l'indicateur ge_auth, profil en mémoire après btAuth.ready()).
+// Source unique : btAuth (bt-api.js) ; rien en stockage : rôle lu dans l'indicateur ge_auth,
+// profil en mémoire après btAuth.ready() (lot 3b : plus d'ancien mode localStorage).
 function _agUser() {
     if (typeof btAuth !== "undefined") return btAuth.isLogged() ? btAuth.getUser() : null;
     // Appel avant bt-api.js (requireGuest dans le <head> des pages de connexion) : lecture directe
-    try {
-        if (localStorage.getItem("bt_refresh_token")) return JSON.parse(localStorage.getItem("bt_user") || "null");
-    } catch (e) {}
     const m = document.cookie.match(/(?:^|;\s*)ge_auth=([^;]*)/);
     return m && m[1] ? { role: decodeURIComponent(m[1]) } : null;
-}
-
-function _agLegacyToken() {
-    if (typeof btAuth !== "undefined") return btAuth.mode() === "legacy" ? (btAuth.getToken() || "") : null;
-    try { return localStorage.getItem("bt_refresh_token") ? (localStorage.getItem("bt_token") || "") : null; } catch (e) { return null; }
 }
 
 function requireAuth(allowedRoles = null, redirectTo = "login.html") {
@@ -52,10 +44,8 @@ function requireAuth(allowedRoles = null, redirectTo = "login.html") {
  */
 function requireGuest(redirectTo = null) {
     const user = _agUser();
-    const token = _agLegacyToken();          // null = mode cookie ; chaîne = ancien mode
-    const legacy = token !== null;
 
-    if (user && (!legacy || (token && !_isTokenExpired(token)))) {
+    if (user) {
         const dest = redirectTo || _getDashboardByRole(user.role);
         window.location.href = dest;
         return false;
@@ -80,15 +70,6 @@ function authLogout() {
 }
 
 // ── Fonctions internes ────────────────────────────────────────
-
-function _isTokenExpired(token) {
-    try {
-        const payload = JSON.parse(atob(token.split(".")[1]));
-        return payload.exp && Date.now() / 1000 > payload.exp;
-    } catch {
-        return true; // Token malformé = expiré
-    }
-}
 
 function _redirectWithMessage(page, message) {
     sessionStorage.setItem("auth_message", message);

@@ -216,15 +216,17 @@ authentifiées envoient le JWT dans l'en-tête `Authorization: Bearer <token>` ;
 (révocation immédiate). En cas de réponse 401, le client tente un refresh
 transparent via `POST /auth/refresh` et rejoue la requête.
 
-Transport du jeton de renouvellement :
-- **corps JSON** (front actuel, `localStorage`) : jeton non tourné, session
-  plafonnée à 7 jours ;
-- **cookie** `__Secure-ge_rt` (`HttpOnly; Secure; SameSite=Strict; Path=/auth`,
-  posé par l'API quand le client envoie `X-GoEvent-Auth: cookie`) : rotation à
-  chaque renouvellement, fenêtre de grâce de 60 s (réponse perdue, deux
-  onglets), réutilisation au-delà = session révoquée (`refresh_reuse_detected`).
-  `Origin` doit être dans la liste CORS et l'en-tête `X-GoEvent-Auth` présent
-  (anti-CSRF) sur toute route qui lit ou pose le cookie.
+Transport du jeton de renouvellement : **cookie** `__Secure-ge_rt`
+(`HttpOnly; Secure; SameSite=Strict; Path=/auth`, posé par l'API) uniquement.
+Rotation à chaque renouvellement, fenêtre de grâce de 60 s (réponse perdue,
+deux onglets), réutilisation au-delà = session révoquée
+(`refresh_reuse_detected`). `Origin` doit être dans la liste CORS et l'en-tête
+`X-GoEvent-Auth: cookie` présent (anti-CSRF) sur toute route qui lit ou pose le
+cookie. Lot 3b (20/12/2026) : `/auth/login` et `/auth/register` sans cet
+en-tête → 400 « Version du site périmée » (avant contrôle du PIN, aucun compte
+créé) ; jeton envoyé dans le corps de `/auth/refresh`, ancien JWT de
+renouvellement, jeton d'accès sans `sid` → 401 ; `/auth/logout` ne lit plus le
+corps.
 
 Côté front (`web/bt-api.js`, `btAuth`) : en mode cookie, **rien n'est
 stocké dans le navigateur** — jeton d'accès et profil vivent en mémoire de la
@@ -234,9 +236,9 @@ aller-retour : `/auth/refresh` renvoie aussi le profil). Le cookie indicateur
 dit qu'une session existe : garde de page et menus le lisent sans appel réseau.
 Renouvellement unique par onglet et verrou inter-onglets (`navigator.locks`).
 Tous les écrans de connexion (`login.html`, `signup.html`, `admin-login.html`)
-ouvrent une session cookie ; un ancien jeton encore en `localStorage` est
-échangé contre le cookie au premier chargement puis effacé (aucune
-reconnexion). Profil complet des écrans de compte (email, Orange Money,
+ouvrent une session cookie ; les restes de l'ancien mode `localStorage`
+(`bt_token`, `bt_refresh_token`, `bt_user`) sont effacés au chargement de
+`bt-api.js`. Profil complet des écrans de compte (email, Orange Money,
 photo) : `btAuth.loadProfile()` → `GET /auth/me` (+ `GET /auth/me/picture`),
 jamais mis en cache dans le navigateur. Scanner : l'identifiant du dernier
 événement contrôlé (`goevent_offline_last`) rejoint les listes hors ligne
@@ -245,7 +247,7 @@ jamais mis en cache dans le navigateur. Scanner : l'identifiant du dernier
 synchronisées (lot I : l'organisateur scanne avec son propre compte).
 
 Durées : admin/staff 12 h ; agent 7 jours ; fans et organisateurs 7 jours
-d'inactivité, 30 jours au plus (7 jours en mode corps). `POST /auth/logout`
+d'inactivité, 30 jours au plus. `POST /auth/logout`
 ferme la session. Changement de PIN : les autres sessions sont fermées ;
 réinitialisation du PIN, reset du PIN staff, désactivation, réattribution
 d'un agent : toutes. Les anciens JWT de renouvellement (avant les sessions)

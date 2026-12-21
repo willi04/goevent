@@ -3,7 +3,6 @@ api/auth.py
 Routeur authentification : register, login, refresh, logout, profil, PIN,
 mot de passe oublié / reset. Sessions serveur : core/auth_sessions.py.
 """
-import json
 import re
 import secrets
 import string
@@ -59,27 +58,32 @@ def _user_out(user: User) -> dict:
     }
 
 
+# Lot 3b : plus de jeton de renouvellement dans le corps des réponses (lisible par un script
+# injecté). Une page restée en cache d'avant le lot 2 n'envoie pas l'en-tête : on lui demande
+# de se recharger, AVANT de vérifier le PIN ou de créer le compte.
+OUTDATED_CLIENT = "Version du site périmée : rechargez la page puis réessayez."
+
+
+def _require_cookie_client(request: Request) -> None:
+    if not sessions.wants_cookie(request):
+        raise HTTPException(400, OUTDATED_CLIENT)
+    sessions.require_trusted_origin(request)
+
+
 def _issue(db: Session, user: User, request: Request, response: Response, user_out: dict,
            amr: str = "pin") -> dict:
-    """Ouvre une session et construit la réponse de connexion.
-    En-tête X-GoEvent-Auth: cookie → jeton de renouvellement en cookie HttpOnly (absent du corps).
-    Sinon (front actuel) → jeton opaque dans le corps, lié à la session, non tourné.
+    """Ouvre une session et construit la réponse de connexion. Le jeton de renouvellement part
+    uniquement en cookie HttpOnly ; le corps porte le jeton d'accès (15 min) et le profil.
     amr « pin+otp » : session ouverte après le code de double authentification (core/two_factor.py)."""
-    cookie = sessions.wants_cookie(request)
-    if cookie:
-        sessions.require_trusted_origin(request)
-    s, token = sessions.open_session(db, user, request, "cookie" if cookie else "body", amr=amr)
-    out = {
+    _require_cookie_client(request)
+    s, token = sessions.open_session(db, user, request, "cookie", amr=amr)
+    sessions.set_refresh_cookie(response, token, s, request)
+    return {
         "access_token": create_access_token(user.id, user.role, s.id),
         "token_type": "bearer",
         "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         "user": user_out,
     }
-    if cookie:
-        sessions.set_refresh_cookie(response, token, s, request)
-    else:
-        out["refresh_token"] = token
-    return out
 
 
 # ── REGISTER ────────────────────────────────────────────────────
@@ -95,6 +99,7 @@ def register(request: Request, response: Response, data: UserRegister, backgroun
              db: Session = Depends(get_db)):
     hit_or_429("10/hour", "register", _digits(data.phone_number),
                "Trop de tentatives d'inscription pour ce numéro. Réessayez dans une heure.")
+    _require_cookie_client(request)
     # Inscription publique : seulement fan/organizer/agent autorisés.
     # admin/staff sont créés via routes admin dédiées (Commit 8.4).
     # partner est réservé pour usage futur, non inscriptible publiquement.
@@ -147,6 +152,7 @@ def login(request: Request, response: Response, data: UserLogin, db: Session = D
     # le même Wi-Fi ne se bloque plus mutuellement. Le verrou 5 PIN faux → 15 min reste.
     hit_or_429("5/minute", "login", _digits(data.phone_number),
                "Trop de tentatives de connexion pour ce numéro. Patientez une minute.")
+    _require_cookie_client(request)
     user = db.query(User).filter(User.phone_number == data.phone_number).first()
 
     if not user:
@@ -342,34 +348,30 @@ def mfa_disable(request: Request, data: dict, db: Session = Depends(get_db),
 
 
 # ── REFRESH ─────────────────────────────────────────────────────
-# Jeton dans le corps (front actuel, localStorage) OU cookie HttpOnly (X-GoEvent-Auth: cookie).
+# Cookie HttpOnly seulement (lot 3b). Un jeton envoyé dans le corps (ancien front localStorage)
+# est refusé : 401 → le front efface ses restes et propose de se reconnecter.
 # Un 401 ici = session finie ; un 429/5xx ne déconnecte pas (bt-api.js).
 @router.post("/auth/refresh")
 @limiter.limit("600/minute")
 def refresh_access_token(request: Request, response: Response,
                          data: Optional[RefreshTokenRequest] = None, db: Session = Depends(get_db)):
-    body_token = (data.refresh_token if data else None) or None
-    cookie_token = request.cookies.get(sessions.COOKIE_NAME)
-    want_cookie = sessions.wants_cookie(request)
-    from_cookie = not body_token and bool(cookie_token)
-    if want_cookie or from_cookie:
-        sessions.require_trusted_origin(request)
-    token = body_token or cookie_token
+    if data and data.refresh_token:
+        raise HTTPException(401, sessions.SESSION_EXPIRED)
+    token = request.cookies.get(sessions.COOKIE_NAME)
     if not token:
         raise HTTPException(401, sessions.SESSION_EXPIRED)
+    sessions.require_trusted_origin(request)
     # Par session (empreinte du jeton) : 300 fans derrière la même IP ne se gênent pas.
     hit_or_429("30/minute", "refresh", sessions.token_hash(token), "Trop de requêtes, réessayez dans un instant.")
     try:
-        user, s, new_token = sessions.refresh(db, token, from_cookie=from_cookie,
-                                              want_cookie=want_cookie, request=request)
+        user, s, new_token = sessions.refresh(db, token, request=request)
     except HTTPException as e:
-        if e.status_code == 401 and (from_cookie or want_cookie):
+        if e.status_code == 401:
             r = JSONResponse({"detail": e.detail}, status_code=401)
             sessions.clear_refresh_cookie(r, request)
             return r
         raise
-    if new_token:
-        sessions.set_refresh_cookie(response, new_token, s, request)
+    sessions.set_refresh_cookie(response, new_token, s, request)
     # Profil joint : en mode cookie rien n'est stocké côté navigateur, la page se réhydrate
     # (jeton d'accès en mémoire + profil) en un seul aller-retour.
     return {
@@ -381,18 +383,14 @@ def refresh_access_token(request: Request, response: Response,
 
 
 # ── LOGOUT ──────────────────────────────────────────────────────
-# Idempotent : révoque la session désignée par le jeton de renouvellement (corps ou cookie)
-# ou, à défaut, par le sid du jeton d'accès ; efface le cookie dans tous les cas.
-# Corps lu quel que soit son Content-Type : le front l'envoie en text/plain (requête CORS
-# « simple », sans préflight) avec keepalive, pour qu'elle parte même si la page navigue
-# aussitôt (bouton Déconnexion). Ce n'est pas une faille CSRF : il faut connaître le jeton.
-def _logout_sync(request: Request, response: Response, body_token: Optional[str],
+# Idempotent : révoque la session désignée par le cookie de renouvellement ou, à défaut, par
+# le sid du jeton d'accès ; efface le cookie dans tous les cas. Requête CORS « simple » avec
+# keepalive (bouton Déconnexion : elle part même si la page navigue aussitôt).
+def _logout_sync(request: Request, response: Response,
                  credentials: Optional[HTTPAuthorizationCredentials], db: Session) -> dict:
     cookie_token = request.cookies.get(sessions.COOKIE_NAME)
     s = None
-    if body_token:
-        s = sessions.session_for_token(db, body_token)
-    elif cookie_token:
+    if cookie_token:
         sessions.require_trusted_origin(request, need_header=False)
         s = sessions.session_for_token(db, cookie_token)
     elif credentials:
@@ -414,16 +412,7 @@ def _logout_sync(request: Request, response: Response, body_token: Optional[str]
 @limiter.limit("60/minute")
 async def logout(request: Request, response: Response,
                  credentials: HTTPAuthorizationCredentials = Depends(security), db: Session = Depends(get_db)):
-    body_token = None
-    try:
-        raw = await request.body()
-        if raw and len(raw) <= 4096:
-            v = json.loads(raw)
-            if isinstance(v, dict) and isinstance(v.get("refresh_token"), str):
-                body_token = v["refresh_token"] or None
-    except (ValueError, UnicodeDecodeError):
-        body_token = None
-    return await run_in_threadpool(_logout_sync, request, response, body_token, credentials, db)
+    return await run_in_threadpool(_logout_sync, request, response, credentials, db)
 
 
 # ── PROFIL ──────────────────────────────────────────────────────

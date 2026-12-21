@@ -51,7 +51,7 @@ def mkuser(role="fan", **kw):
 _TOTP = {}   # user_id -> secret (double authentification des comptes admin/staff de test)
 
 
-def login(c, u, cookie=False, origin=ORIGIN):
+def login(c, u, cookie=True, origin=ORIGIN):
     """Connexion complète. Admin (et staff après la date limite) : 2e étape TOTP faite ici
     (enrôlement au premier passage), réponse finale = celle qui ouvre la session."""
     import pyotp
@@ -77,6 +77,24 @@ def login(c, u, cookie=False, origin=ORIGIN):
                 return v
         return v
     return r
+
+
+H_COOKIE = {"Origin": ORIGIN, "X-GoEvent-Auth": "cookie"}
+
+
+def connect(c, u, **kw):
+    """login() → corps de la réponse + "rt" : jeton de renouvellement lu dans le cookie posé
+    (permet de garder plusieurs sessions dans un même client de test)."""
+    r = login(c, u, **kw)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    d["rt"] = r.cookies.get(CK)
+    return d
+
+
+def refresh(c, rt):
+    """Renouvellement par le cookie (lot 3b : seul transport accepté) avec un jeton donné."""
+    return c.post("/auth/refresh", headers={**H_COOKIE, "Cookie": "%s=%s" % (CK, rt)})
 
 
 def bearer(t):

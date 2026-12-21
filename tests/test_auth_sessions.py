@@ -1,4 +1,4 @@
-"""Sessions serveur : connexion, refresh opaque, cookie, révocation, jetons hérités."""
+"""Sessions serveur : connexion, refresh opaque en cookie, révocation, refus des anciens transports (lot 3b)."""
 import random
 from datetime import datetime, timedelta
 from unittest import mock
@@ -11,108 +11,86 @@ from core.database import SessionLocal
 from core.limiter import limiter
 from models.user import User
 from models.auth_session import AuthSession, AuthRefreshToken, AuthRevocation
-from helpers import (ORIGIN, CK, PIN, client, phone, mkuser, login, bearer, claims, legacy_refresh,
-                     legacy_access, q, sess, logs)
+from helpers import (ORIGIN, CK, PIN, H_COOKIE, client, phone, mkuser, login, connect, refresh, bearer, claims,
+                     legacy_refresh, legacy_access, q, sess, logs)
 
 
-# ── mode corps (front actuel) ─────────────────────────────────────────
-def test_login_body_opaque_et_sid():
+# ── lot 3b : cookie seulement ─────────────────────────────────────────
+def test_login_cookie_et_sid():
     c, u = client(), mkuser()
     r = login(c, u)
     assert r.status_code == 200, r.text
     d = r.json()
-    assert d["refresh_token"].count(".") == 0 and len(d["refresh_token"]) >= 40
-    sid = claims(d["access_token"])["sid"]
-    s = sess(sid)
-    assert s.mode == "body" and s.user_id == u.id and s.role == "fan"
-    assert (s.absolute_expires_at - s.created_at) <= timedelta(days=7, seconds=5)
-    assert "set-cookie" not in r.headers
+    assert "refresh_token" not in d and r.cookies.get(CK)
+    s = sess(claims(d["access_token"])["sid"])
+    assert s.mode == "cookie" and s.user_id == u.id and s.role == "fan"
     assert c.get("/auth/me", headers=bearer(d["access_token"])).json()["id"] == u.id
 
 
-def test_refresh_body_sans_rotation():
+def test_login_et_inscription_sans_entete_cookie_refuses():
     c, u = client(), mkuser()
-    d = login(c, u).json()
-    for _ in range(3):
-        r = c.post("/auth/refresh", json={"refresh_token": d["refresh_token"]})
-        assert r.status_code == 200, r.text
-        assert claims(r.json()["access_token"])["sid"] == claims(d["access_token"])["sid"]
-        assert "refresh_token" not in r.json()
+    r = c.post("/auth/login", json={"phone_number": u.phone_number, "pin_code": "000000"}, headers={"Origin": ORIGIN})
+    assert r.status_code == 400 and "rechargez" in r.text           # refusé avant le contrôle du PIN
+    db = SessionLocal(); assert not (db.get(User, u.id).failed_login_attempts or 0); db.close()
+    ph = phone()
+    r = c.post("/auth/register", json={"phone_number": ph, "full_name": "Orga Neuve", "pin_code": PIN,
+                                       "role": "organizer"}, headers={"Origin": ORIGIN})
+    assert r.status_code == 400 and not q(User, phone_number=ph)    # aucun compte créé
+    assert not q(AuthSession, user_id=u.id)
 
 
 def test_register_ouvre_session():
     c = client()
     r = c.post("/auth/register", json={"phone_number": phone(), "full_name": "Orga Neuve", "pin_code": PIN,
-                                       "role": "organizer"})
+                                       "role": "organizer"}, headers=H_COOKIE)
     assert r.status_code == 200, r.text
-    assert claims(r.json()["access_token"]).get("sid")
-    assert c.post("/auth/refresh", json={"refresh_token": r.json()["refresh_token"]}).status_code == 200
+    assert claims(r.json()["access_token"]).get("sid") and "refresh_token" not in r.json()
+    assert refresh(c, r.cookies.get(CK)).status_code == 200
 
 
 def test_refresh_inconnu_401():
     c = client()
-    assert c.post("/auth/refresh", json={"refresh_token": "nimportequoi"}).status_code == 401
+    assert refresh(c, "nimportequoi").status_code == 401
     assert c.post("/auth/refresh").status_code == 401
 
 
-# ── anciens JWT (coexistence) ─────────────────────────────────────────
-def test_legacy_jwt_converti_une_seule_session():
+def test_jeton_dans_le_corps_refuse_meme_valide():
+    c, u = client(), mkuser()
+    d = connect(c, u)
+    assert client().post("/auth/refresh", json={"refresh_token": d["rt"]}).status_code == 401
+    assert c.post("/auth/refresh", json={"refresh_token": d["rt"]}, headers=H_COOKIE).status_code == 401
+    assert refresh(c, d["rt"]).status_code == 200                    # le cookie, lui, fonctionne
+
+
+def test_anciens_jetons_refuses():
     c, u = client(), mkuser("organizer")
+    assert c.get("/auth/me", headers=bearer(legacy_access(u))).status_code == 401     # sans sid
     rt = legacy_refresh(u, iat=datetime.utcnow() - timedelta(days=1))
-    sids = set()
-    for _ in range(3):
-        r = c.post("/auth/refresh", json={"refresh_token": rt})
-        assert r.status_code == 200, r.text
-        sids.add(claims(r.json()["access_token"])["sid"])
-    assert len(sids) == 1 and len(q(AuthSession, user_id=u.id)) == 1
-    s = sess(sids.pop())
-    assert s.mode == "body" and abs((s.absolute_expires_at - (datetime.utcnow() + timedelta(days=6))).total_seconds()) < 60
+    assert client().post("/auth/refresh", json={"refresh_token": rt}).status_code == 401
+    assert refresh(c, rt).status_code == 401
+    assert not q(AuthSession, user_id=u.id)
 
 
-def test_legacy_jwt_expire_ou_mauvais_role_401():
+def test_ancienne_session_corps_refusee():
+    from core import auth_sessions
     c, u = client(), mkuser()
-    assert c.post("/auth/refresh", json={"refresh_token": legacy_refresh(u, iat=datetime.utcnow() - timedelta(days=8))}).status_code == 401
-    bad = jwt.encode({"sub": str(u.id), "role": "admin", "type": "refresh", "iat": datetime.utcnow(),
-                      "exp": datetime.utcnow() + timedelta(days=7)}, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
-    assert c.post("/auth/refresh", json={"refresh_token": bad}).status_code == 401
-    acc = legacy_access(u)  # un jeton d'accès n'est pas un jeton de renouvellement
-    assert c.post("/auth/refresh", json={"refresh_token": acc}).status_code == 401
-
-
-def test_legacy_staff_plafond_12h():
-    c, u = client(), mkuser("staff", staff_function="commercial")
-    # Avant la date limite 2FA staff : ancien jeton accepté s'il a moins de 12 h.
-    with mock.patch.object(settings, "TWO_FACTOR_STAFF_DEADLINE", "2099-01-01"):
-        assert c.post("/auth/refresh", json={"refresh_token": legacy_refresh(u, iat=datetime.utcnow() - timedelta(hours=13))}).status_code == 401
-        assert c.post("/auth/refresh", json={"refresh_token": legacy_refresh(u, iat=datetime.utcnow() - timedelta(hours=1))}).status_code == 200
-    # Après : 2FA obligatoire, un ancien jeton sans session « pin+otp » ne renouvelle plus rien.
-    with mock.patch.object(settings, "TWO_FACTOR_STAFF_DEADLINE", "2000-01-01"):
-        assert c.post("/auth/refresh", json={"refresh_token": legacy_refresh(u, iat=datetime.utcnow() - timedelta(hours=1))}).status_code == 401
-
-
-def test_legacy_access_sans_sid_accepte_puis_refuse_apres_revocation():
-    c, u = client(), mkuser()
-    old_acc = legacy_access(u, iat=datetime.utcnow() - timedelta(minutes=1))
-    old_rt = legacy_refresh(u, iat=datetime.utcnow() - timedelta(days=1))
-    assert c.get("/auth/me", headers=bearer(old_acc)).status_code == 200
-    d = login(c, u).json()
-    r = c.put("/auth/pin", json={"old_pin": PIN, "new_pin": "730519"}, headers=bearer(d["access_token"]))
-    assert r.status_code == 200, r.text
-    assert c.get("/auth/me", headers=bearer(old_acc)).status_code == 401
-    assert c.post("/auth/refresh", json={"refresh_token": old_rt}).status_code == 401
-    assert q(AuthRevocation, user_id=u.id)
+    db = SessionLocal()
+    s, tok = auth_sessions.open_session(db, db.get(User, u.id), None, "body")
+    sid = s.id; db.close()
+    assert refresh(c, tok).status_code == 401
+    assert sess(sid).revoked_at is None                               # refus sans effet de bord
 
 
 # ── révocations ───────────────────────────────────────────────────────
 def test_changement_pin_ferme_les_autres_garde_la_courante():
     c, u = client(), mkuser("organizer")
-    a, b = login(c, u).json(), login(c, u).json()
+    a, b = connect(c, u), connect(c, u)
     r = c.put("/auth/pin", json={"old_pin": PIN, "new_pin": "730519"}, headers=bearer(a["access_token"]))
     assert r.status_code == 200
     assert c.get("/auth/me", headers=bearer(a["access_token"])).status_code == 200
-    assert c.post("/auth/refresh", json={"refresh_token": a["refresh_token"]}).status_code == 200
+    assert refresh(c, a["rt"]).status_code == 200
     assert c.get("/auth/me", headers=bearer(b["access_token"])).status_code == 401          # immédiat
-    assert c.post("/auth/refresh", json={"refresh_token": b["refresh_token"]}).status_code == 401
+    assert refresh(c, b["rt"]).status_code == 401
     assert sess(claims(b["access_token"])["sid"]).revoked_reason == "pin_changed"
     assert logs(u.id, "sessions_revoked")
 
@@ -122,47 +100,47 @@ def test_reset_pin_ferme_tout():
     c = client()
     email = "u%d@test.cf" % random.randint(0, 10**9)
     u = mkuser(email=email)
-    a = login(c, u).json()
+    a = connect(c, u)
     db = SessionLocal(); db.add(PasswordReset(email=email, code="ABCDEF")); db.commit(); db.close()
     r = c.post("/auth/reset-password", json={"email": email, "code": "ABCDEF", "new_password": "610284"})
     assert r.status_code == 200, r.text
     assert c.get("/auth/me", headers=bearer(a["access_token"])).status_code == 401
-    assert c.post("/auth/refresh", json={"refresh_token": a["refresh_token"]}).status_code == 401
+    assert refresh(c, a["rt"]).status_code == 401
 
 
 def test_admin_reset_pin_et_desactivation_staff():
     c = client()
     admin = mkuser("admin")
     staff = mkuser("staff", staff_function="commercial")
-    adm = login(c, admin).json()
-    st = login(c, staff).json()
+    adm = connect(c, admin)
+    st = connect(c, staff)
     r = c.post("/admin/staff/%d/reset-pin" % staff.id, headers=bearer(adm["access_token"]))
     assert r.status_code == 200, r.text
-    assert c.post("/auth/refresh", json={"refresh_token": st["refresh_token"]}).status_code == 401
+    assert refresh(c, st["rt"]).status_code == 401
     assert c.get("/auth/me", headers=bearer(st["access_token"])).status_code == 401
     # désactivation puis réactivation : les anciennes sessions ne reviennent pas
     staff2 = mkuser("staff", staff_function="cm")
-    st2 = login(c, staff2).json()
+    st2 = connect(c, staff2)
     assert c.delete("/admin/staff/%d" % staff2.id, headers=bearer(adm["access_token"])).status_code == 200
     db = SessionLocal(); x = db.get(User, staff2.id); x.is_active = True; db.commit(); db.close()
-    assert c.post("/auth/refresh", json={"refresh_token": st2["refresh_token"]}).status_code == 401
+    assert refresh(c, st2["rt"]).status_code == 401
 
 
 def test_admin_desactive_utilisateur():
     c = client()
     admin, fan = mkuser("admin"), mkuser()
-    adm, f = login(c, admin).json(), login(c, fan).json()
+    adm, f = connect(c, admin), connect(c, fan)
     assert c.put("/admin/users/%d" % fan.id, json={"is_active": False}, headers=bearer(adm["access_token"])).status_code == 200
     db = SessionLocal(); x = db.get(User, fan.id); x.is_active = True; db.commit(); db.close()
-    assert c.post("/auth/refresh", json={"refresh_token": f["refresh_token"]}).status_code == 401
+    assert refresh(c, f["rt"]).status_code == 401
 
 
 def test_role_change_refuse_session():
     c, u = client(), mkuser()
-    d = login(c, u).json()
+    d = connect(c, u)
     db = SessionLocal(); x = db.get(User, u.id); x.role = "organizer"; db.commit(); db.close()
     assert c.get("/auth/me", headers=bearer(d["access_token"])).status_code == 401
-    assert c.post("/auth/refresh", json={"refresh_token": d["refresh_token"]}).status_code == 401
+    assert refresh(c, d["rt"]).status_code == 401
 
 
 def test_agent_supprime_cascade():
@@ -174,36 +152,40 @@ def test_agent_supprime_cascade():
     ev = Event(title="Ev test", organizer_id=orga.id, event_date=datetime.utcnow() + timedelta(days=3),
                location="Bangui", price=0, total_seats=10, is_active=True)
     db.add(ev); db.commit(); db.refresh(ev); evid = ev.id; db.close()
-    o = login(c, orga).json()
+    o = connect(c, orga)
     ph = phone()
     r = c.post("/organizer/create-agent", json={"full_name": "Agent Un", "phone_number": ph, "pin_code": PIN, "event_id": evid},
                headers=bearer(o["access_token"]))
     assert r.status_code == 200, r.text
     agent = q(User, phone_number=ph)[0]
-    a = login(c, agent).json()
+    a = connect(c, agent)
     r = c.delete("/organizer/agents/%d" % agent.id, headers=bearer(o["access_token"]))
     assert r.status_code == 200, r.text
     assert not q(User, id=agent.id) and not q(AuthSession, user_id=agent.id)
-    assert c.post("/auth/refresh", json={"refresh_token": a["refresh_token"]}).status_code == 401
+    assert refresh(c, a["rt"]).status_code == 401
 
 
 # ── logout ────────────────────────────────────────────────────────────
-def test_logout_body():
+def test_logout_cookie_idempotent():
     c, u = client(), mkuser()
-    d = login(c, u).json()
-    r = c.post("/auth/logout", json={"refresh_token": d["refresh_token"]})
+    d = connect(c, u)
+    r = c.post("/auth/logout", headers={"Origin": ORIGIN})
     assert r.status_code == 200
-    assert c.post("/auth/refresh", json={"refresh_token": d["refresh_token"]}).status_code == 401
+    assert refresh(c, d["rt"]).status_code == 401
     assert c.get("/auth/me", headers=bearer(d["access_token"])).status_code == 401
     assert logs(u.id, "logout")
-    assert c.post("/auth/logout", json={"refresh_token": d["refresh_token"]}).status_code == 200   # idempotent
-    assert c.post("/auth/logout").status_code == 200
+    assert c.post("/auth/logout", headers={"Origin": ORIGIN}).status_code == 200    # idempotent
+    assert client().post("/auth/logout").status_code == 200
+    # un jeton dans le corps n'est plus lu (ne ferme rien)
+    e = connect(client(), u)
+    assert client().post("/auth/logout", json={"refresh_token": e["rt"]}).status_code == 200
+    assert refresh(client(), e["rt"]).status_code == 200
 
 
 def test_logout_par_jeton_acces():
     c, u = client(), mkuser()
-    d = login(c, u).json()
-    assert c.post("/auth/logout", headers=bearer(d["access_token"])).status_code == 200
+    d = connect(c, u)
+    assert client().post("/auth/logout", headers=bearer(d["access_token"])).status_code == 200   # sans cookie
     assert c.get("/auth/me", headers=bearer(d["access_token"])).status_code == 401
 
 
@@ -277,27 +259,6 @@ def test_jeton_cookie_presente_dans_le_corps_refuse():
     assert client().post("/auth/refresh", json={"refresh_token": t}).status_code == 401
 
 
-def test_mise_a_niveau_body_vers_cookie():
-    c, u = client(), mkuser("organizer")
-    d = login(c, u).json()
-    r = c.post("/auth/refresh", json={"refresh_token": d["refresh_token"]}, headers={"Origin": ORIGIN, "X-GoEvent-Auth": "cookie"})
-    assert r.status_code == 200, r.text
-    assert _cookie(r)
-    s = sess(claims(r.json()["access_token"])["sid"])
-    assert s.mode == "cookie" and s.id == claims(d["access_token"])["sid"]
-    assert s.absolute_expires_at - s.created_at > timedelta(days=29)
-    # l'ancien jeton corps ne marche plus
-    assert client().post("/auth/refresh", json={"refresh_token": d["refresh_token"]}).status_code == 401
-    # le cookie continue
-    assert c.post("/auth/refresh", headers={"Origin": ORIGIN, "X-GoEvent-Auth": "cookie"}).status_code == 200
-
-
-def test_legacy_jwt_mise_a_niveau_cookie():
-    c, u = client(), mkuser()
-    r = c.post("/auth/refresh", json={"refresh_token": legacy_refresh(u)}, headers={"Origin": ORIGIN, "X-GoEvent-Auth": "cookie"})
-    assert r.status_code == 200 and _cookie(r)
-
-
 def test_logout_cookie():
     c, u = client(), mkuser()
     login(c, u, cookie=True)
@@ -309,25 +270,25 @@ def test_logout_cookie():
 
 def test_session_expiree_staff_12h():
     c, u = client(), mkuser("staff", staff_function="envoi")
-    d = login(c, u).json()
+    d = connect(c, u)
     db = SessionLocal(); s = db.get(AuthSession, claims(d["access_token"])["sid"])
     s.absolute_expires_at = datetime.utcnow() - timedelta(seconds=1); db.commit(); db.close()
     assert c.get("/auth/me", headers=bearer(d["access_token"])).status_code == 401
-    assert c.post("/auth/refresh", json={"refresh_token": d["refresh_token"]}).status_code == 401
+    assert refresh(c, d["rt"]).status_code == 401
 
 
 def test_inactivite_expiree():
     c, u = client(), mkuser()
-    d = login(c, u).json()
+    d = connect(c, u)
     db = SessionLocal(); s = db.get(AuthSession, claims(d["access_token"])["sid"])
     s.idle_expires_at = datetime.utcnow() - timedelta(seconds=1); db.commit(); db.close()
-    assert c.post("/auth/refresh", json={"refresh_token": d["refresh_token"]}).status_code == 401
+    assert refresh(c, d["rt"]).status_code == 401
 
 
 # ── API sessions ──────────────────────────────────────────────────────
 def test_mes_sessions_et_autres_appareils():
     c, u = client(), mkuser("organizer")
-    a, b, _ = login(c, u).json(), login(c, u).json(), login(c, u).json()
+    a, b, _ = connect(c, u), connect(c, u), connect(c, u)
     lst = c.get("/auth/sessions", headers=bearer(a["access_token"])).json()
     assert len(lst) == 3 and sum(1 for x in lst if x["current"]) == 1
     r = c.post("/auth/sessions/revoke-others", headers=bearer(a["access_token"]))
@@ -339,8 +300,8 @@ def test_mes_sessions_et_autres_appareils():
 def test_admin_sessions():
     c = client()
     admin, staff, fan = mkuser("admin"), mkuser("staff", staff_function="commercial"), mkuser()
-    adm = login(c, admin).json()
-    s1, s2 = login(c, staff).json(), login(c, staff).json()
+    adm = connect(c, admin)
+    s1, s2 = connect(c, staff), connect(c, staff)
     H = bearer(adm["access_token"])
     lst = c.get("/admin/users/%d/sessions" % staff.id, headers=H).json()
     assert len(lst) == 2
@@ -355,7 +316,7 @@ def test_admin_sessions():
     assert c.get("/auth/me", headers=bearer(s2["access_token"])).status_code == 401
     assert logs(admin.id, "sessions_revoked_by_admin") and logs(admin.id, "session_revoked_by_admin")
     # non-admin
-    f = login(c, fan).json()
+    f = connect(c, fan)
     st = login(c, mkuser("staff", staff_function="commercial")).json()
     assert c.get("/admin/users/%d/sessions" % staff.id, headers=bearer(f["access_token"])).status_code == 403
     assert c.get("/admin/users/%d/sessions" % staff.id, headers=bearer(st["access_token"])).status_code == 403
@@ -363,7 +324,7 @@ def test_admin_sessions():
 
 def test_admin_revoke_all_sur_soi_garde_la_courante():
     c, admin = client(), mkuser("admin")
-    a, b = login(c, admin).json(), login(c, admin).json()
+    a, b = connect(c, admin), connect(c, admin)
     r = c.post("/admin/users/%d/sessions/revoke-all" % admin.id, headers=bearer(a["access_token"]))
     assert r.json()["revoked"] == 1
     assert c.get("/auth/me", headers=bearer(a["access_token"])).status_code == 200
@@ -373,7 +334,7 @@ def test_admin_revoke_all_sur_soi_garde_la_courante():
 # ── plus d'heuristique IP ─────────────────────────────────────────────
 def test_plus_de_controle_ip():
     c, u = client(), mkuser()
-    d = login(c, u).json()
+    d = connect(c, u)
     for ip in ("1.1.1.1", "2.2.2.2", "3.3.3.3"):
         assert c.get("/auth/me", headers={**bearer(d["access_token"]), "X-Forwarded-For": ip}).status_code == 200
     assert not logs(u.id, "ip_change")
@@ -383,11 +344,11 @@ def test_optional_user_session_revoquee():
     from core.security import get_optional_user
     from fastapi.security import HTTPAuthorizationCredentials
     c, u = client(), mkuser()
-    d = login(c, u).json()
+    d = connect(c, u)
     db = SessionLocal()
     cred = HTTPAuthorizationCredentials(scheme="Bearer", credentials=d["access_token"])
     assert get_optional_user(cred, db).id == u.id
-    c.post("/auth/logout", json={"refresh_token": d["refresh_token"]})
+    c.post("/auth/logout", headers={"Origin": ORIGIN})
     db.expire_all()
     assert get_optional_user(cred, db) is None
     db.close()
@@ -402,9 +363,9 @@ def test_limite_refresh_par_session():
         pass
     c, u = client(), mkuser()
     limiter.enabled = False
-    d = login(c, u).json()
+    d = connect(c, u)
     limiter.enabled = True
-    codes = [c.post("/auth/refresh", json={"refresh_token": d["refresh_token"]}).status_code for _ in range(32)]
+    codes = [refresh(c, d["rt"]).status_code for _ in range(32)]
     assert codes[:30] == [200] * 30 and 429 in codes[30:]
 
 

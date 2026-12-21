@@ -10,14 +10,15 @@ from core.database import SessionLocal
 from core.config import settings
 from models.user import User, SecurityLog
 from models.auth_session import AuthSession
-from helpers import mkuser, bearer, PIN
+from helpers import mkuser, bearer, PIN, refresh
 
 ORIGIN = "https://goevent.africa"
 COOKIE = {"X-GoEvent-Auth": "cookie", "Origin": ORIGIN}
 
 
 def c():
-    return TestClient(main.app, base_url="https://testserver")
+    # Lot 3b : connexion uniquement en mode cookie (en-tête + origine sur toutes les requêtes)
+    return TestClient(main.app, base_url="https://testserver", headers=COOKIE)
 
 
 def u(id_):
@@ -71,11 +72,11 @@ def test_session_au_pin_seul_refusee_pour_admin():
     cl = c(); adm = mkuser("admin")
     db = SessionLocal(); from core import auth_sessions
     user = db.query(User).filter_by(id=adm.id).first()
-    s, tok = auth_sessions.open_session(db, user, None, "body")          # session d'avant le déploiement
+    s, tok = auth_sessions.open_session(db, user, None)                   # session d'avant le déploiement
     from core.security import create_access_token
     access = create_access_token(user.id, user.role, s.id); db.close()
     assert cl.get("/auth/me", headers=bearer(access)).status_code == 401
-    assert cl.post("/auth/refresh", json={"refresh_token": tok}).status_code == 401
+    assert refresh(cl, tok).status_code == 401
     old = create_access_token(adm.id, "admin")                            # ancien jeton sans session
     assert cl.get("/auth/me", headers=bearer(old)).status_code == 401
 
@@ -124,8 +125,8 @@ def test_staff_delai_de_grace_puis_obligatoire():
         assert d2.get("mfa_setup_required")
         # Session au PIN seul d'un staff après la date limite : refusée
         db = SessionLocal(); from core import auth_sessions
-        s, tok = auth_sessions.open_session(db, db.query(User).filter_by(id=st2.id).first(), None, "body"); db.close()
-        assert cl.post("/auth/refresh", json={"refresh_token": tok}).status_code == 401
+        s, tok = auth_sessions.open_session(db, db.query(User).filter_by(id=st2.id).first(), None); db.close()
+        assert refresh(cl, tok).status_code == 401
 
 
 def test_organisateur_facultatif_activation_desactivation():

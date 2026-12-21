@@ -219,20 +219,19 @@ btActions(Object.assign({
 }, BT_SAFE_ACTIONS));
 
 // ── Auth ──────────────────────────────────────────────────────
-// Deux modes pendant la transition (docs/02, flux 1) :
-//  « cookie » : le jeton de renouvellement est un cookie HttpOnly posé par l'API (illisible
-//    ici) ; jeton d'accès et profil vivent EN MÉMOIRE seulement : rien dans le stockage du
-//    navigateur. Le cookie ge_auth (rôle, sans secret) indique qu'une session existe.
-//  « legacy » : ancien mode localStorage (bt_token / bt_refresh_token / bt_user), converti
-//    en cookie au premier chargement (btAuth.ready), quel que soit le rôle (lot 3).
+// Le jeton de renouvellement est un cookie HttpOnly posé par l'API (illisible ici) ; jeton
+// d'accès et profil vivent EN MÉMOIRE seulement : rien dans le stockage du navigateur. Le
+// cookie ge_auth (rôle, sans secret) indique qu'une session existe (docs/02, flux 1).
+// Lot 3b : fin de l'ancien mode localStorage (bt_token / bt_refresh_token / bt_user) ; l'API
+// le refuse, ses restes sont effacés au chargement.
 var _btMem = { token: null, user: null };
 var _btRefreshing = null, _btReady = null;
 var _btLast = { nav: null, bottom: null };
 
-function _btLs(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function _btLsDel() {
   try { ["bt_token", "bt_refresh_token", "bt_user"].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
 }
+_btLsDel();
 function _btHint() {
   var m = document.cookie.match(/(?:^|;\s*)ge_auth=([^;]*)/);
   return m && m[1] ? decodeURIComponent(m[1]) : null;
@@ -276,22 +275,6 @@ function _btRefreshCookie() {
   return _btRefreshing;
 }
 
-// Ancien mode → cookie : le jeton du localStorage est échangé contre le cookie HttpOnly,
-// puis effacé. Aucun re-login. 429/5xx/réseau : on reste en ancien mode (nouvel essai plus tard).
-function _btUpgrade() {
-  return _btLocked(function () {
-    var rt = _btLs("bt_refresh_token");
-    if (!rt) return !!_btHint();                       // un autre onglet l'a déjà fait
-    return _btPostRefresh({ refresh_token: rt }).then(function (r) {
-      if (r.ok) return r.json().then(function (d) {
-        _btMem.token = d.access_token; _btMem.user = d.user || null; _btLsDel(); return true;
-      });
-      if (r.status === 401 || r.status === 403) { _btLsDel(); return false; }
-      return false;
-    }, function () { return false; });
-  });
-}
-
 function _btRerender() {
   var set = function (id, fn) {
     var el = document.getElementById(id);
@@ -304,30 +287,20 @@ function _btRerender() {
 }
 
 const btAuth = {
-  mode: function () { return _btLs("bt_refresh_token") ? "legacy" : (_btHint() ? "cookie" : null); },
-  getToken: function () { return btAuth.mode() === "legacy" ? _btLs("bt_token") : _btMem.token; },
-  getRefreshToken: function () { return _btLs("bt_refresh_token"); },
+  mode: function () { return _btHint() ? "cookie" : null; },
+  getToken: function () { return _btMem.token; },
+  getRefreshToken: function () { return null; },              // compatibilité des appels existants
   // Mode cookie avant réhydratation : { role } seulement (indice ge_auth). Après btAuth.ready() :
   // profil complet. Les pages qui affichent le profil à l'ouverture attendent btAuth.ready().
   getUser: function () {
-    if (btAuth.mode() === "legacy") { try { return JSON.parse(_btLs("bt_user") || "null"); } catch (e) { return null; } }
     if (_btMem.user) return _btMem.user;
     var r = _btHint();
     return r ? { role: r } : null;
   },
   isLogged: function () { return !!btAuth.mode(); },
 
-  // Ancien mode (login.html / signup.html jusqu'au lot 3) si refreshToken est fourni ;
-  // sinon mise à jour du profil (et du jeton d'accès) dans le mode courant.
+  // Mise à jour du jeton d'accès et du profil EN MÉMOIRE (2e argument ignoré depuis le lot 3b).
   save: function (token, refreshToken, user) {
-    if (refreshToken || btAuth.mode() === "legacy") {
-      try {
-        if (token) localStorage.setItem("bt_token", token);
-        if (refreshToken) localStorage.setItem("bt_refresh_token", refreshToken);
-        if (user) localStorage.setItem("bt_user", JSON.stringify(user));
-      } catch (e) {}
-      return;
-    }
     if (token) _btMem.token = token;
     if (user) _btMem.user = user;
   },
@@ -342,9 +315,7 @@ const btAuth = {
   ready: function () {
     if (_btReady) return _btReady;
     var m = btAuth.mode(), p;
-    if (m === "legacy") {
-      p = _btUpgrade();
-    } else if (m === "cookie") {
+    if (m === "cookie") {
       p = _btMem.token ? Promise.resolve(true) : _btRefreshCookie().catch(function () { return true; });
     } else {
       p = Promise.resolve(false);
@@ -373,7 +344,7 @@ const btAuth = {
     // Ferme la session côté serveur puis quitte la page : 2 s au plus (réseau faible ou
     // coupé : la déconnexion locale a lieu quand même). Requête CORS simple (pas d'en-tête)
     // + keepalive : elle part même si la page appelante navigue aussitôt.
-    var rt = _btLs("bt_refresh_token"), cookie = !rt && !!_btHint();
+    var cookie = !!_btHint();
     _btLsDel(); _btClearHint();
     // Listes hors ligne du scanner (empreintes, noms des porteurs) : effacées à la déconnexion,
     // y compris celles de l'organisateur qui a contrôlé ses entrées (lot I). Les files d'entrées
@@ -383,12 +354,10 @@ const btAuth = {
       .forEach(function (k) { localStorage.removeItem(k); }); } catch (e) { /* stockage indisponible */ }
     _btMem.token = null; _btMem.user = null; _btReady = null;
     var leave = function () { window.location.href = "index.html"; };
-    if (!rt && !cookie) return leave();
+    if (!cookie) return leave();
     var done = false, go = function () { if (!done) { done = true; leave(); } };
     setTimeout(go, 2000);
-    fetch(BT_API + "/auth/logout", rt
-      ? { method: "POST", keepalive: true, body: JSON.stringify({ refresh_token: rt }) }
-      : { method: "POST", keepalive: true, credentials: "include" }).then(go, go);
+    fetch(BT_API + "/auth/logout", { method: "POST", keepalive: true, credentials: "include" }).then(go, go);
   },
 };
 
@@ -425,25 +394,9 @@ async function btFetchRaw(path, opts) {
   if (res.status !== 401 || noRefresh) return res;
 
   // 🔒 401 : renouvellement invisible puis nouvel essai
-  var mode = btAuth.mode(), ok = false;
-  if (mode === "cookie") {
+  var ok = false;
+  if (btAuth.mode() === "cookie") {
     ok = await _btRefreshCookie();                     // .offline → remonte, pas de déconnexion
-  } else if (mode === "legacy") {
-    var refreshRes;
-    try {
-      refreshRes = await fetch(BT_API + "/auth/refresh", { method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh_token: btAuth.getRefreshToken() }) });
-    } catch (netErr) {
-      throw _btOfflineError(0);
-    }
-    if (refreshRes.ok) {
-      var d = await refreshRes.json();
-      btAuth.save(d.access_token, null, null);
-      ok = true;
-    } else if (refreshRes.status !== 401 && refreshRes.status !== 403) {
-      throw _btOfflineError(refreshRes.status);
-    }
   }
   if (ok) return fetch(BT_API + path, build());
   if (!_btIsAuthPage()) { btAuth.logout(); return null; }

@@ -1,7 +1,7 @@
 """Lot 2 — serveur : profil au refresh, cookie indicateur ge_auth, logout cookie sans en-tête."""
 from fastapi.testclient import TestClient
 import main
-from helpers import mkuser, login, claims, sess, ORIGIN, CK
+from helpers import mkuser, login, connect, refresh, claims, sess, ORIGIN, CK
 
 H = {"Origin": ORIGIN, "X-GoEvent-Auth": "cookie"}
 
@@ -12,8 +12,8 @@ def cookies_of(r):
 
 def test_refresh_renvoie_le_profil():
     c, u = TestClient(main.app, base_url="https://testserver"), mkuser("staff", staff_function="commercial")
-    d = login(c, u).json()
-    r = c.post("/auth/refresh", json={"refresh_token": d["refresh_token"]})
+    d = connect(c, u)
+    r = refresh(c, d["rt"])
     assert r.json()["user"]["id"] == u.id and r.json()["user"]["role"] == "staff"
     assert r.json()["user"]["staff_function"] == "commercial" and "must_change_pin" in r.json()["user"]
     login(c, u, cookie=True)
@@ -68,7 +68,7 @@ def test_logout_cookie_sans_origine_ou_origine_etrangere():
     assert sess(claims(d["access_token"])["sid"]).revoked_at is None
 
 
-def test_login_corps_sans_indicateur():
+def test_login_sans_entete_ni_cookie_ni_indicateur():
     c, u = TestClient(main.app, base_url="https://testserver"), mkuser()
-    r = login(c, u)
-    assert not any(x.startswith("ge_auth=") for x in cookies_of(r))
+    r = c.post("/auth/login", json={"phone_number": u.phone_number, "pin_code": "482915"}, headers={"Origin": ORIGIN})
+    assert r.status_code == 400 and not cookies_of(r)

@@ -185,6 +185,51 @@ def test_audience_sans_invitations_acheteurs_uniques_et_export_excel():
     assert "Test fan" in lignes[2] and "(+236) " in lignes[2]
 
 
+def test_audience_regroupee_par_contact():
+    """Un fan à 4 billets sur 2 événements = une ligne ; filtres, segments, recherche, export « contacts »."""
+    cl = client(); orga = mkuser("organizer"); ev1 = mkevent(orga); ev2 = mkevent(orga, days=9)
+    fan = mkuser("fan"); fan2 = mkuser("fan")
+    base = datetime.utcnow() - timedelta(days=3)
+    db = SessionLocal()
+    db.get(User, fan2.id).full_name = "Awa Zanga"
+    for i, (u, ev, st, cash, tier) in enumerate((
+            (fan.id, ev1.id, "paye", 5000, "VIP"), (fan.id, ev1.id, "paye", 5000, "VIP"),
+            (fan.id, ev2.id, "paye", 3000, "Standard"), (fan.id, ev2.id, "en_attente_om", 3000, "Standard"),
+            (fan2.id, ev1.id, "paye", 5000, "VIP"),
+            (orga.id, ev1.id, "paye", 0, None))):                      # invitation : hors audience
+        db.add(Ticket(user_id=u, event_id=ev, payment_status=st, cash_amount=cash, tier_name=tier,
+                      payment_method="courtoisie" if u == orga.id else "orange_money",
+                      purchased_at=base + timedelta(hours=i), payment_ref="R-%s" % uuid.uuid4().hex[:8]))
+    db.commit(); db.close()
+    h = bearer(login(cl, orga).json()["access_token"])
+    r = cl.get("/organizer/audience/contacts", headers=h).json()
+    assert r["total"] == 2 and len(r["contacts"]) == 2
+    a, b = r["contacts"]
+    assert a["user_id"] == fan2.id                                           # achat le plus récent d'abord
+    assert b["user_id"] == fan.id and b["nb_billets"] == 4 and b["nb_payes"] == 3 and b["nb_evenements"] == 2
+    assert b["total_paye_fcfa"] == 13000 and b["statuts"] == {"paye": 3, "en_attente_om": 1}
+    assert {e["event_id"]: e["nb_billets"] for e in b["evenements"]} == {ev1.id: 2, ev2.id: 2}
+    assert b["evenements"][0]["event_id"] == ev2.id and set(b["categories"]) == {"VIP", "Standard"}
+    assert len(cl.get("/organizer/audience", headers=h).json()["contacts"]) == 5          # vue par billet inchangée
+    r = cl.get("/organizer/audience/contacts?event_id=%d" % ev2.id, headers=h).json()
+    assert r["total"] == 1 and r["contacts"][0]["nb_billets"] == 2
+    r = cl.get("/organizer/audience/contacts?status=paye&limit=1", headers=h).json()
+    assert r["total"] == 2 and len(r["contacts"]) == 1 and r["has_more"] is True
+    r = cl.get("/organizer/audience/contacts?q=zanga", headers=h).json()
+    assert [c["user_id"] for c in r["contacts"]] == [fan2.id]
+    autre = mkuser("organizer")
+    assert cl.get("/organizer/audience/contacts", headers=bearer(login(cl, autre).json()["access_token"])).json()["total"] == 0
+    r = cl.get("/organizer/audience/export?vue=contacts", headers=h)
+    lignes = r.content.decode("utf-8").lstrip("\ufeff").splitlines()
+    assert lignes[1].startswith("nom;telephone;email;billets;") and len(lignes) == 4
+    ligne_fan = [l for l in lignes if l.startswith("Test fan")][0].split(";")
+    assert ligne_fan[3:7] == ["4", "3", "2", "13000"] and ligne_fan[1].startswith("(+236) ")
+    db = SessionLocal()
+    assert db.query(SecurityLog).filter(SecurityLog.user_id == orga.id, SecurityLog.event_type == "audience_exported",
+                                        SecurityLog.details.like("%vue=contacts%")).count() == 1
+    db.close()
+
+
 def test_releve_pdf():
     cl = client(); orga = mkuser("organizer"); fan = mkuser("fan"); ev = mkevent(orga)
     db = SessionLocal(); e = db.get(Event, ev.id); e.title = "Rock & Roll <live> 🎸"; db.commit(); db.close()

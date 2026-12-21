@@ -452,6 +452,18 @@
  // toLocaleString("fr-FR") est presque invisible : « 1395000 »), dates à l'heure de Bangui.
  function nbO(n) { return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0"); }
  function fcfaO(n) { return nbO(n) + "\u00a0FCFA"; }
+ // Numéro lisible : « +23672001122 » → « +236 72 00 11 22 » (autres formats affichés tels quels)
+ function telO(t) {
+   const d = String(t || "").replace(/\D/g, "");
+   if (d.length === 11 && d.startsWith("236")) return "+236 " + d.slice(3).match(/../g).join(" ");
+   return String(t || "");
+ }
+ // Lien d'appel (téléphone) : numéro affiché lisible, href sans espaces
+ function telLienO(t, cls) {
+   if (!t) return "—";
+   const d = String(t).replace(/[^\d+]/g, "");
+   return `<a href="tel:${_btEscapeHtml(d)}" class="${cls || "hover:text-primary"}">${_btEscapeHtml(telO(t))}</a>`;
+ }
  const TZ_ORG = "Africa/Bangui";
  function dateOrg(iso, heure) {
    if (!iso) return "Date à définir";
@@ -842,7 +854,7 @@
                </div>
                <div>
                    <p class="font-bold text-gray-900 text-sm">${_btEscapeHtml(a.full_name)}${a.locked ? ' <span title="5 PIN faux : bloqué 15 minutes. Donnez-lui un nouveau PIN pour le débloquer." class="ml-1 text-[10px] font-bold text-red-700 bg-red-50 px-2 py-0.5 rounded-full align-middle">Bloqué</span>' : ""}</p>
-                   <p class="text-xs text-gray-500 flex items-center gap-1 mt-0.5"><span class="material-symbols-outlined text-[14px]">phone_iphone</span> ${_btEscapeHtml(a.phone_number)}</p>
+                   <p class="text-xs text-gray-500 flex items-center gap-1 mt-0.5"><span class="material-symbols-outlined text-[14px]">phone_iphone</span> ${telLienO(a.phone_number)}</p>
                    <p class="text-[10px] font-bold text-primary mt-1 px-2 py-0.5 bg-primary/10 rounded-full inline-block truncate max-w-[150px] sm:max-w-[200px]">🎟️ ${_btEscapeHtml(a.event_name)}${a.event_date ? " · " + new Date(a.event_date).toLocaleDateString("fr-FR", { timeZone: "Africa/Bangui" }) : ""}</p>
                </div>
            </div>
@@ -987,7 +999,7 @@
          <span class="material-symbols-outlined">close</span>
        </button>
        <h3 class="text-xl font-black font-headline text-gray-900 mb-1">Nouveau PIN</h3>
-       <p class="text-sm text-gray-500 font-medium mb-5">${_btEscapeHtml(a.full_name)} · ${_btEscapeHtml(a.phone_number)}</p>
+       <p class="text-sm text-gray-500 font-medium mb-5">${_btEscapeHtml(a.full_name)} · ${_btEscapeHtml(telO(a.phone_number))}</p>
        ${champ("pin-new", "Nouveau PIN (6 chiffres)")}
        ${champ("pin-new2", "Confirmer le PIN")}
        <p class="text-xs text-gray-500 mb-5">Le compte est débloqué et le scanner de l'agent se déconnecte : il se reconnecte avec ce PIN. Les entrées non synchronisées restent sur son téléphone.</p>
@@ -2386,6 +2398,7 @@
    loading: false,
    hasMore: true,
    totalLoaded: 0,
+   vue: "contacts",          // « contacts » : une ligne par acheteur ; « billets » : une ligne par billet
    filters: {
      event_id: null,
      status: null,
@@ -2515,7 +2528,8 @@
 
    try {
      const qs = buildAudienceQueryString();
-     const url = `/organizer/audience?${qs}&offset=${_audState.offset}&limit=${AUD_PAGE_SIZE}`;
+     const vueContacts = _audState.vue === "contacts";
+     const url = `/organizer/audience${vueContacts ? "/contacts" : ""}?${qs}&offset=${_audState.offset}&limit=${AUD_PAGE_SIZE}`;
      const res = await btApi.get(url);
 
      if (reset) {
@@ -2530,7 +2544,7 @@
            <p class="text-sm mt-1">Ajustez vos filtres ou attendez les premières ventes.</p>
          </div>`;
      } else {
-       const html = res.contacts.map(renderAudienceRow).join("");
+       const html = res.contacts.map(vueContacts ? renderAudiencePersonne : renderAudienceRow).join("");
        listEl.insertAdjacentHTML("beforeend", html);
      }
 
@@ -2541,7 +2555,7 @@
      // Compteur
      const counter = document.getElementById("aud-list-counter");
      if (counter) {
-       counter.textContent = `${nbO(_audState.totalLoaded)} / ${nbO(res.total)} affichés`;
+       counter.textContent = `${nbO(_audState.totalLoaded)} / ${nbO(res.total)} ${vueContacts ? "contacts" : "billets"}`;
      }
 
      if (sentinel) {
@@ -2574,15 +2588,7 @@
  }
 
  function renderAudienceRow(c) {
-   const segBadges = (c.segments || []).map(s => {
-     const map = {
-       "recurrent": ["bg-orange-100 text-orange-700", "🔥 Récurrent"],
-       "premium":   ["bg-purple-100 text-purple-700", "💰 Premium"],
-       "dormant":   ["bg-blue-100 text-blue-700",     "💤 Dormant"],
-     };
-     const [cls, label] = map[s] || ["bg-gray-100 text-gray-600", s];
-     return `<span class="${cls} text-[10px] font-bold px-2 py-0.5 rounded-full">${_btEscapeHtml(label)}</span>`;
-   }).join(" ");
+   const segBadges = badgesSegmentsAud(c.segments);
 
    const statusBadgeCls = {
      "paye":              "bg-green-100 text-green-700",
@@ -2602,7 +2608,7 @@
      ? nbO(parseInt(c.prix_paye_fcfa)) + " F"
      : "Gratuit";
 
-   const tel = c.telephone || "—";
+   const tel = telLienO(c.telephone);
    const email = c.email || "—";
 
    return `
@@ -2618,7 +2624,7 @@
                ${segBadges}
              </div>
              <p class="text-xs text-gray-500 mt-0.5 truncate">
-               <span class="material-symbols-outlined text-[12px] align-middle">phone_iphone</span> ${_btEscapeHtml(tel)} · 
+               <span class="material-symbols-outlined text-[12px] align-middle">phone_iphone</span> ${tel} · 
                <span class="material-symbols-outlined text-[12px] align-middle">mail</span> ${_btEscapeHtml(email)}
              </p>
              <p class="text-[11px] text-gray-400 mt-1 truncate">
@@ -2635,6 +2641,74 @@
          </div>
        </div>
      </div>`;
+ }
+
+ // Badges de segment (communs aux deux vues)
+ function badgesSegmentsAud(segments) {
+   const map = {
+     "recurrent": ["bg-orange-100 text-orange-700", "🔥 Récurrent"],
+     "premium":   ["bg-purple-100 text-purple-700", "💰 Premium"],
+     "dormant":   ["bg-blue-100 text-blue-700",     "💤 Dormant"],
+   };
+   return (segments || []).map(s => {
+     const [cls, label] = map[s] || ["bg-gray-100 text-gray-600", s];
+     return `<span class="${cls} text-[10px] font-bold px-2 py-0.5 rounded-full">${_btEscapeHtml(label)}</span>`;
+   }).join(" ");
+ }
+
+ // Vue « par contact » : un acheteur, ses billets regroupés
+ function renderAudiencePersonne(p) {
+   const dernier = p.dernier_achat
+     ? new Date(p.dernier_achat).toLocaleDateString("fr-FR", { timeZone: "Africa/Bangui", day: "2-digit", month: "short", year: "numeric" })
+     : "—";
+   const evs = (p.evenements || []).map(e => _btEscapeHtml(e.titre) + (e.nb_billets > 1 ? " ×" + e.nb_billets : "")).join(" · ");
+   const autresEvs = (p.nb_evenements || 0) - (p.evenements || []).length;
+   const nonPayes = (p.nb_billets || 0) - (p.nb_payes || 0);
+   const libStatut = { reservation_cash: "réservé", en_attente_om: "paiement en cours", expire_abandonne: "abandonné",
+                       echec_paiement: "paiement échoué", echec_init_ngser: "paiement échoué" };
+   const enAttente = Object.entries(p.statuts || {}).filter(([s]) => s !== "paye" && s !== "paye_cash")
+     .map(([s, n]) => n + " " + (libStatut[s] || s)).join(", ");
+   const montant = p.total_paye_fcfa ? nbO(parseInt(p.total_paye_fcfa)) + " F" : (p.nb_payes ? "Gratuit" : "—");
+   return `
+     <div class="p-4 md:p-5 hover:bg-gray-50/50 transition-colors">
+       <div class="flex items-start justify-between gap-3">
+         <div class="flex items-center gap-3 min-w-0 flex-1">
+           <div class="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center text-primary font-bold text-sm shrink-0">
+             ${_btEscapeHtml((p.nom || "?").charAt(0).toUpperCase())}
+           </div>
+           <div class="min-w-0 flex-1">
+             <div class="flex items-center gap-2 flex-wrap">
+               <p class="font-bold text-sm text-gray-900 truncate">${_btEscapeHtml(p.nom || "—")}</p>
+               ${badgesSegmentsAud(p.segments)}
+             </div>
+             <p class="text-xs text-gray-500 mt-0.5 truncate">
+               <span class="material-symbols-outlined text-[12px] align-middle">phone_iphone</span> ${telLienO(p.telephone)}${p.email ? ` · <span class="material-symbols-outlined text-[12px] align-middle">mail</span> ${_btEscapeHtml(p.email)}` : ""}
+             </p>
+             <p class="text-[11px] text-gray-400 mt-1 truncate">🎫 ${evs}${autresEvs > 0 ? ` · +${autresEvs} autre${autresEvs > 1 ? "s" : ""}` : ""}</p>
+             <p class="text-[11px] text-gray-400 truncate">Dernier achat : ${dernier}${(p.categories || []).length ? " · " + _btEscapeHtml(p.categories.join(", ")) : ""}</p>
+           </div>
+         </div>
+         <div class="text-right shrink-0">
+           <div class="text-base font-black text-gray-900">${montant}</div>
+           <p class="text-[11px] font-bold text-gray-500 whitespace-nowrap">${nbO(p.nb_billets)} billet${p.nb_billets > 1 ? "s" : ""}${p.nb_evenements > 1 ? " · " + p.nb_evenements + " évén." : ""}</p>
+           ${nonPayes > 0 ? `<span class="bg-orange-100 text-orange-700 text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap">${_btEscapeHtml(enAttente)}</span>` : ""}
+         </div>
+       </div>
+     </div>`;
+ }
+
+ function changerVueAudience(vue) {
+   if (vue !== "contacts" && vue !== "billets") return;
+   _audState.vue = vue;
+   [["contacts", "aud-vue-contacts"], ["billets", "aud-vue-billets"]].forEach(([v, id]) => {
+     const b = document.getElementById(id);
+     if (!b) return;
+     const actif = v === vue;
+     b.setAttribute("aria-pressed", actif ? "true" : "false");
+     b.classList.toggle("bg-white", actif); b.classList.toggle("shadow-sm", actif);
+     b.classList.toggle("text-gray-900", actif); b.classList.toggle("text-gray-500", !actif);
+   });
+   loadAudienceList(true);
  }
 
  function debounceReloadAudience() {
@@ -2724,14 +2798,15 @@
    if (f.event_id) {
      const evSel = document.getElementById("aud-filter-event");
      const evName = evSel?.options[evSel.selectedIndex]?.text || `Event #${f.event_id}`;
-     filtersList.push(`Événement : <strong>${evName}</strong>`);
+     filtersList.push(`Événement : <strong>${_btEscapeHtml(evName)}</strong>`);
    } else {
      filtersList.push(`Événement : <strong>Tous</strong>`);
    }
-   if (f.status) filtersList.push(`Statut : <strong>${f.status}</strong>`);
+   if (f.status) filtersList.push(`Statut : <strong>${_btEscapeHtml(f.status)}</strong>`);
    if (f.segment) filtersList.push(`Segment : <strong>${f.segment}</strong>`);
-   if (f.q) filtersList.push(`Recherche : <strong>"${f.q}"</strong>`);
+   if (f.q) filtersList.push(`Recherche : <strong>"${_btEscapeHtml(f.q)}"</strong>`);
    if (f.include_abandoned) filtersList.push(`<strong>Inclut les abandons</strong>`);
+   filtersList.push(_audState.vue === "contacts" ? "Une ligne <strong>par contact</strong>" : "Une ligne <strong>par billet</strong>");
 
    const filtersHtml = filtersList.map(x => `<li>${x}</li>`).join("");
 
@@ -2777,7 +2852,7 @@
    try {
      readAudienceFilters();
      const qs = buildAudienceQueryString();
-     const res = await btFetchRaw("/organizer/audience/export?" + qs);
+     const res = await btFetchRaw("/organizer/audience/export?" + qs + (qs ? "&" : "") + "vue=" + _audState.vue);
      if (!res) return;
 
      if (!res.ok) {
@@ -3108,6 +3183,7 @@ window.BT_ACTIONS_LAZY = Object.assign(window.BT_ACTIONS_LAZY || {}, {
   ouvrirModalAvance: () => ouvrirModalAvance, confirmerAvance: () => confirmerAvance,
   ouvrirReaffectation: () => ouvrirReaffectation, confirmerReaffectation: () => confirmerReaffectation,
   ouvrirNouveauPin: () => ouvrirNouveauPin, confirmerNouveauPin: () => confirmerNouveauPin,
+  changerVueAudience: () => changerVueAudience,
   ouvrirInvitations: () => ouvrirInvitations, creerInvitations: () => creerInvitations,
   partagerInvitation: () => partagerInvitation, retirerInvitation: () => retirerInvitation,
   closeShareModal: () => closeShareModal, confirmerPaiement: () => confirmerPaiement,

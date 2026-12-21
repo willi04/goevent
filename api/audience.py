@@ -29,7 +29,7 @@ from models.user import User
 from models.audience_log import AudienceExportLog
 
 from schemas.audience import (
-    AudienceContactOut, AudienceListOut,
+    AudienceContactOut, AudienceListOut, AudienceEventRef, AudiencePersonOut, AudiencePersonListOut,
     AudienceStatsOut, SegmentStatsOut,
 )
 
@@ -51,14 +51,18 @@ def _build_audience_query(
     status: Optional[str],
     include_abandoned: bool,
     q: Optional[str],
+    charger: bool = True,
 ):
     """
     Construit la query Ticket pour l'audience d'un orga.
     Retourne une query SQLAlchemy non exécutée (pour réutilisation count + list).
+    charger=False : sans chargement de l'acheteur et de l'événement (requêtes agrégées).
     """
+    query = db.query(Ticket)
+    if charger:
+        query = query.options(joinedload(Ticket.owner), joinedload(Ticket.event))
     query = (
-        db.query(Ticket)
-        .options(joinedload(Ticket.owner), joinedload(Ticket.event))
+        query
         .join(Event, Event.id == Ticket.event_id)
         .filter(Event.organizer_id == organizer_id)
         # Invitations de courtoisie (lot K) : détenues par l'organisateur, pas des clients
@@ -135,6 +139,69 @@ def _ticket_to_contact(
     )
 
 
+def _filtre_segment(query, segments_map: dict, segment: Optional[str]):
+    """Restreint aux acheteurs du segment ; None si aucun acheteur n'y est."""
+    if not segment:
+        return query
+    ids = {uid for uid, segs in segments_map.items() if segment in segs}
+    return query.filter(Ticket.user_id.in_(ids)) if ids else None
+
+
+def _personnes(db: Session, organizer_id: int, filtres: dict, segments_map: dict, segment: Optional[str],
+               offset: Optional[int] = None, limit: Optional[int] = None):
+    """Vue « par contact » : (personnes de la page, total). Une personne = un acheteur (user_id) ;
+    ses billets retenus par les filtres sont regroupés. Ordre : achat le plus récent d'abord."""
+    base = _filtre_segment(_build_audience_query(db, organizer_id, charger=False, **filtres), segments_map, segment)
+    if base is None:
+        return [], 0
+    base = base.filter(Ticket.user_id.isnot(None))
+    total = base.with_entities(func.count(func.distinct(Ticket.user_id))).scalar() or 0
+    dernier = func.max(Ticket.purchased_at)
+    page = base.with_entities(Ticket.user_id).group_by(Ticket.user_id).order_by(
+        dernier.desc().nullslast(), Ticket.user_id.desc())
+    if offset is not None:
+        page = page.offset(offset).limit(limit)
+    ids = [r[0] for r in page.all()]
+    if not ids:
+        return [], total
+    billets = (_filtre_segment(_build_audience_query(db, organizer_id, **filtres), segments_map, segment)
+               .filter(Ticket.user_id.in_(ids)).order_by(Ticket.purchased_at.desc(), Ticket.id.desc()).all())
+    par_user = {}
+    for t in billets:
+        par_user.setdefault(t.user_id, []).append(t)
+    out = []
+    for uid in ids:
+        ts = par_user.get(uid) or []
+        if not ts:
+            continue
+        owner = ts[0].owner
+        evs, cats, statuts = {}, [], {}
+        for t in ts:                                   # du plus récent au plus ancien
+            e = evs.setdefault(t.event_id, {"event_id": t.event_id, "nb_billets": 0,
+                                             "titre": t.event.title if t.event else "Événement supprimé"})
+            e["nb_billets"] += 1
+            if t.tier_name and t.tier_name not in cats:
+                cats.append(t.tier_name)
+            statuts[t.payment_status] = statuts.get(t.payment_status, 0) + 1
+        payes = [t for t in ts if t.payment_status in CONFIRMED_STATUSES]
+        out.append(AudiencePersonOut(
+            user_id=uid,
+            nom=owner.full_name if owner else "—",
+            telephone=owner.phone_number if owner else None,
+            email=owner.email if owner else None,
+            nb_billets=len(ts),
+            nb_payes=len(payes),
+            nb_evenements=len(evs),
+            total_paye_fcfa=float(sum((t.cash_amount or 0) for t in payes)),
+            dernier_achat=ts[0].purchased_at,
+            evenements=[AudienceEventRef(**e) for e in list(evs.values())[:5]],
+            categories=cats[:5],
+            statuts=statuts,
+            segments=sorted(segments_map.get(uid, set())),
+        ))
+    return out, total
+
+
 def _tel_tableur(tel) -> str:
     """« (+236) 72 00 00 00 » : lu comme du texte par Excel (« +23672000000 » devenait 2,37E+10)."""
     t = "".join(c for c in str(tel or "") if c.isdigit())
@@ -189,6 +256,27 @@ def audience_stats(
         nb_events=nb_events,
         segments=SegmentStatsOut(**segments_stats),
     )
+
+
+@router.get("/organizer/audience/contacts", response_model=AudiencePersonListOut)
+def list_audience_contacts(
+    event_id: Optional[int] = Query(None),
+    status: Optional[str] = Query(None),
+    segment: Optional[str] = Query(None, pattern="^(recurrent|premium|dormant)$"),
+    q: Optional[str] = Query(None, max_length=100),
+    include_abandoned: bool = Query(False),
+    offset: int = Query(0, ge=0, le=2000),
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_organizer),
+):
+    """Audience regroupée par contact (un fan à 4 billets = une ligne). Mêmes filtres que
+    /organizer/audience (vue par billet)."""
+    segments_map = compute_segments(db, current_user.id)
+    filtres = dict(event_id=event_id, status=status, include_abandoned=include_abandoned, q=q)
+    personnes, total = _personnes(db, current_user.id, filtres, segments_map, segment, offset, limit)
+    return AudiencePersonListOut(contacts=personnes, total=total, offset=offset, limit=limit,
+                                 has_more=(offset + len(personnes)) < total)
 
 
 @router.get("/organizer/audience", response_model=AudienceListOut)
@@ -266,12 +354,13 @@ def export_audience_csv(
     segment: Optional[str] = Query(None, pattern="^(recurrent|premium|dormant)$"),
     q: Optional[str] = Query(None, max_length=100),
     include_abandoned: bool = Query(False),
+    vue: str = Query("billets", pattern="^(billets|contacts)$"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_organizer),
 ):
     """
     Export CSV streamé des acheteurs d'un orga.
-    Mêmes filtres que /organizer/audience.
+    Mêmes filtres que /organizer/audience. vue=contacts : une ligne par acheteur.
 
     Encodage UTF-8 BOM pour compatibilité Excel.
     Première ligne = commentaire mention légale.
@@ -284,7 +373,12 @@ def export_audience_csv(
 
     segments_map = compute_segments(db, current_user.id)
 
-    if segment:
+    personnes = None
+    if vue == "contacts":
+        filtres = dict(event_id=event_id, status=status, include_abandoned=include_abandoned, q=q)
+        personnes, _ = _personnes(db, current_user.id, filtres, segments_map, segment)
+        tickets = []
+    elif segment:
         eligible_user_ids = {
             uid for uid, segs in segments_map.items() if segment in segs
         }
@@ -312,13 +406,25 @@ def export_audience_csv(
         f"Toute revente ou transmission de cette base à un tiers est interdite. Téléchargement tracé."
     )])
 
+    if personnes is not None:
+        writer.writerow(["nom", "telephone", "email", "billets", "billets_payes", "evenements",
+                         "total_paye_fcfa", "dernier_achat", "evenements_titres", "categories", "segments"])
+        for p in personnes:
+            writer.writerow([
+                _cellule(p.nom), _tel_tableur(p.telephone), _cellule(p.email or ""),
+                p.nb_billets, p.nb_payes, p.nb_evenements, int(p.total_paye_fcfa), _local(p.dernier_achat),
+                _cellule(" | ".join("%s (%d)" % (e.titre, e.nb_billets) for e in p.evenements)),
+                _cellule(", ".join(p.categories)), ",".join(p.segments),
+            ])
+
     # Header
-    writer.writerow([
-        "nom", "telephone", "email",
-        "event_titre", "event_date", "categorie",
-        "prix_paye_fcfa", "statut", "methode_paiement",
-        "date_achat", "segments", "ticket_id",
-    ])
+    if personnes is None:
+        writer.writerow([
+            "nom", "telephone", "email",
+            "event_titre", "event_date", "categorie",
+            "prix_paye_fcfa", "statut", "methode_paiement",
+            "date_achat", "segments", "ticket_id",
+        ])
 
     # Lignes
     for t in tickets:
@@ -339,8 +445,10 @@ def export_audience_csv(
         ])
 
     # ─── Log de l'export (preuve juridique) ─────────────────────
+    nb_lignes = len(personnes) if personnes is not None else len(tickets)
     filters_str = ",".join(
         f"{k}={v}" for k, v in {
+            "vue": vue if vue == "contacts" else None,
             "event_id": event_id,
             "status": status,
             "segment": segment,
@@ -356,7 +464,7 @@ def export_audience_csv(
     log_entry = AudienceExportLog(
         organizer_id=current_user.id,
         event_id=event_id,
-        nb_lignes=len(tickets),
+        nb_lignes=nb_lignes,
         ip_address=ip,
         user_agent=ua,
         filters_applied=filters_str or None,
@@ -366,7 +474,7 @@ def export_audience_csv(
 
     log_security_event(
         db, "audience_exported", request, current_user.id,
-        f"Export {len(tickets)} contacts (filters: {filters_str or 'aucun'})",
+        f"Export {nb_lignes} lignes (filters: {filters_str or 'aucun'})",
     )
 
     # ─── Réponse streamée ───────────────────────────────────────

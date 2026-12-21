@@ -1,6 +1,6 @@
 """schemas/audience.py — Pydantic v2 (Chantier 19.B)"""
 from datetime import datetime
-from typing import List, Optional
+from typing import Dict, List, Optional
 from pydantic import BaseModel
 
 
@@ -20,6 +20,37 @@ class AudienceContactOut(BaseModel):
     methode_paiement: Optional[str]
     date_achat: datetime
     segments: List[str]
+
+
+class AudienceEventRef(BaseModel):
+    event_id: int
+    titre: str
+    nb_billets: int
+
+
+class AudiencePersonOut(BaseModel):
+    """Vue « par contact » : une ligne par acheteur, ses billets regroupés (filtres appliqués)."""
+    user_id: int
+    nom: str
+    telephone: Optional[str]
+    email: Optional[str]
+    nb_billets: int
+    nb_payes: int
+    nb_evenements: int
+    total_paye_fcfa: float
+    dernier_achat: Optional[datetime]
+    evenements: List[AudienceEventRef]      # du plus récent au plus ancien, 5 au plus
+    categories: List[str]
+    statuts: Dict[str, int]
+    segments: List[str]
+
+
+class AudiencePersonListOut(BaseModel):
+    contacts: List[AudiencePersonOut]
+    total: int
+    offset: int
+    limit: int
+    has_more: bool
 
 
 class AudienceListOut(BaseModel):

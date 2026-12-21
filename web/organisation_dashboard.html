@@ -70,7 +70,7 @@
       }
     </style>
     <script src="auth-guard.js?v=2026122101"></script>
-    <link rel="stylesheet" href="/css/tw-site.css?v=2026122102" />
+    <link rel="stylesheet" href="/css/tw-site.css?v=2026122103" />
   </head>
   <body
     class="bg-gray-50 font-body text-on-surface antialiased pt-14 md:pt-20 flex flex-col min-h-screen"
@@ -1206,8 +1206,15 @@
 
             <!-- Tableau Contacts -->
             <div class="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
-              <div class="p-5 md:p-6 border-b border-gray-100 flex items-center justify-between">
-                <h3 class="text-lg font-extrabold text-gray-900">Contacts</h3>
+              <div class="p-5 md:p-6 border-b border-gray-100 flex items-center justify-between gap-3 flex-wrap">
+                <div class="flex items-center gap-3 flex-wrap">
+                  <h3 class="text-lg font-extrabold text-gray-900">Contacts</h3>
+                  <!-- Une ligne par acheteur (défaut) ou une ligne par billet -->
+                  <div class="inline-flex bg-gray-100 rounded-full p-1 text-xs font-bold" role="group" aria-label="Affichage">
+                    <button id="aud-vue-contacts" data-on-click="changerVueAudience('contacts')" aria-pressed="true" class="px-3 py-1.5 rounded-full bg-white text-gray-900 shadow-sm">Par contact</button>
+                    <button id="aud-vue-billets" data-on-click="changerVueAudience('billets')" aria-pressed="false" class="px-3 py-1.5 rounded-full text-gray-500">Par billet</button>
+                  </div>
+                </div>
                 <p id="aud-list-counter" class="text-xs text-gray-500 font-medium">—</p>
               </div>
               <div id="audience-list" class="divide-y divide-gray-50">
@@ -1438,7 +1445,7 @@
     
     <script src="bt-api.js?v=2026122101"></script>
     <script src="pwa.js"></script>
-    <script src="/js/organisation_dashboard-1.js?v=2026122102"></script>
+    <script src="/js/organisation_dashboard-1.js?v=2026122103"></script>
     
     <!-- ═══ MODALE DE PARTAGE ═══ -->
     <div id="share-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 items-center justify-center p-4 hidden">

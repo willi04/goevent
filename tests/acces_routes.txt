@@ -230,6 +230,7 @@ DELETE  /organizer/agents/{agent_id}                                 organisateu
 PATCH   /organizer/agents/{agent_id}                                 organisateur
 POST    /organizer/agents/{agent_id}/reset-pin                       organisateur
 GET     /organizer/audience                                          organisateur
+GET     /organizer/audience/contacts                                 organisateur
 GET     /organizer/audience/export                                   organisateur
 GET     /organizer/audience/segments                                 organisateur
 GET     /organizer/audience/stats                                    organisateur

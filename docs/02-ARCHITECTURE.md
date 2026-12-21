@@ -122,7 +122,7 @@ les entrées, appellent des fonctions de `core/` ou `utils/`, et retournent.
 | `promo_codes.py` | CRUD codes promo (organisateur) et route publique de validation |
 | `promotion.py` | Boost organisateur, packs Facebook Ads, marqueurs d'intérêt premium |
 | `ads.py` | Régie publicitaire (contrats annonceurs, slides homepage) |
-| `audience.py` | Export CSV des audiences segmentées (côté organisateur) |
+| `audience.py` | Audience de l'organisateur : liste par billet (`/organizer/audience`) ou par contact (`/organizer/audience/contacts`, un acheteur = une ligne, billets regroupés), segments, export CSV (`vue=billets\|contacts`) |
 
 ### Le dossier `core/`
 

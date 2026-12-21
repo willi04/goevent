@@ -636,6 +636,11 @@ Les textes, images et liens des pages publiques sont modifiables depuis
 - **Réaffectation d'un agent** (lot I) : `PATCH /organizer/agents/{id}`
   `{event_id}` (30/h, journal `agent_reassigned`) ; même compte, même PIN ;
   droits de scan basculés aussitôt ; bouton « événement » dans Équipe.
+- **Nouveau PIN d'un agent** : `POST /organizer/agents/{id}/reset-pin`
+  `{pin_code}` (20/h, journal `agent_pin_reset`) ; PIN de 6 chiffres non
+  trivial et différent de l'actuel ; compte débloqué, sessions de l'agent
+  fermées (`revoke_all`). Agent d'invitations GoEvent → 409. `GET
+  /organizer/agents` renvoie `locked` (badge « Bloqué » dans Équipe).
   `/organizer/create-agent` refuse aussi un événement terminé, annulé ou exemple.
 - **Avance sur recettes** (lot L, `core/advances.py`, docs/04) :
   `POST /organizer/advance-request` ; ouverte organisateur par organisateur

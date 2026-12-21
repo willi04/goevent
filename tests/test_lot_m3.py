@@ -127,6 +127,45 @@ def test_agent_numero_normalise_pin_simple_refuse_agent_goevent_protege():
     assert cl.delete("/organizer/agents/%d" % ag.id, headers=h).status_code == 200
 
 
+def test_agent_nouveau_pin_par_organisateur():
+    """PIN oublié / agent bloqué : nouveau PIN choisi par l'organisateur, compte débloqué, sessions fermées."""
+    from core.security import hash_pin, verify_pin
+    from models.auth_session import AuthSession
+    cl = client(); orga = mkuser("organizer"); ev = mkevent(orga, days=2)
+    h = bearer(login(cl, orga).json()["access_token"])
+    ag = mkuser("agent", agent_event_id=ev.id, org_name=orga.org_name or orga.full_name)
+    tok = login(client(), ag).json()["access_token"]
+    db = SessionLocal(); u = db.get(User, ag.id)
+    u.failed_login_attempts, u.locked_until = 5, datetime.utcnow() + timedelta(minutes=15); db.commit(); db.close()
+    lst = cl.get("/organizer/agents", headers=h).json()
+    assert [a for a in lst if a["id"] == ag.id][0]["locked"] is True
+    url = "/organizer/agents/%d/reset-pin" % ag.id
+    assert cl.post(url, json={"pin_code": "123456"}, headers=h).status_code == 422          # trivial
+    assert cl.post(url, json={"pin_code": "12a456"}, headers=h).status_code == 422
+    db = SessionLocal(); u = db.get(User, ag.id); u.pin_hash = hash_pin("594817"); db.commit(); db.close()
+    assert cl.post(url, json={"pin_code": "594817"}, headers=h).status_code == 400          # identique
+    r = cl.post(url, json={"pin_code": "730264"}, headers=h)
+    assert r.status_code == 200, r.text
+    db = SessionLocal(); u = db.get(User, ag.id)
+    assert verify_pin("730264", u.pin_hash) and not u.failed_login_attempts and u.locked_until is None
+    assert db.query(AuthSession).filter(AuthSession.user_id == ag.id, AuthSession.revoked_at.is_(None)).count() == 0
+    assert db.query(SecurityLog).filter(SecurityLog.user_id == orga.id, SecurityLog.event_type == "agent_pin_reset").count() == 1
+    db.close()
+    assert cl.get("/auth/me", headers=bearer(tok)).status_code == 401                     # scanner déconnecté
+    assert [a for a in cl.get("/organizer/agents", headers=h).json() if a["id"] == ag.id][0]["locked"] is False
+    r = client().post("/auth/login", json={"phone_number": ag.phone_number, "pin_code": "730264"},
+                      headers={"Origin": "https://goevent.africa", "X-GoEvent-Auth": "cookie"})
+    assert r.status_code == 200, r.text
+    # Agent d'un autre organisateur, agent GoEvent : refus
+    autre = mkuser("organizer"); ev2 = mkevent(autre, days=2)
+    ag2 = mkuser("agent", agent_event_id=ev2.id)
+    assert cl.post("/organizer/agents/%d/reset-pin" % ag2.id, json={"pin_code": "730264"}, headers=h).status_code == 404
+    prive = mkevent(orga, days=2, visibility="private")
+    ag_go = mkuser("agent", agent_event_id=prive.id, org_name="GoEvent")
+    assert cl.post("/organizer/agents/%d/reset-pin" % ag_go.id, json={"pin_code": "730264"}, headers=h).status_code == 409
+    assert client().post(url, json={"pin_code": "730264"}).status_code in (401, 403)       # sans compte
+
+
 def test_audience_sans_invitations_acheteurs_uniques_et_export_excel():
     cl = client(); orga = mkuser("organizer"); fan = mkuser("fan"); ev = mkevent(orga)
     db = SessionLocal()

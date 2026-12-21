@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from core.database import get_db
 from core.limiter import limiter, user_key
 from core.permissions import get_current_organizer
-from core.security import log_security_event, hash_pin
+from core.security import log_security_event, hash_pin, verify_pin
 from core.auth_sessions import revoke_all
 from models.event import Event
 from models.ticket import Ticket
@@ -25,7 +25,7 @@ from core.founders import evenements_fondateurs
 from core.email import envoyer_alerte_annulation_admin, envoyer_alerte_numero_retrait, envoyer_alerte_retrait_admin
 from models.partner import CancellationRequest
 from schemas.partner import CancelRequestCreate
-from schemas.auth import AgentCreate
+from schemas.auth import AgentCreate, AgentPinReset
 from pydantic import BaseModel
 from core.scan_events import refus_cible_agent
 from utils.serializers import _event_dict
@@ -412,6 +412,8 @@ def get_agents(db: Session = Depends(get_db), current_user: User = Depends(get_c
         events = db.query(Event).filter(Event.id.in_(event_ids)).all()
         events_map = {e.id: e for e in events}
 
+    maintenant = datetime.utcnow()
+
     def _gere_par_goevent(a):
         ev = events_map.get(a.agent_event_id)
         return a.org_name == "GoEvent" or (ev is not None and ev.visibility == "private")
@@ -425,6 +427,7 @@ def get_agents(db: Session = Depends(get_db), current_user: User = Depends(get_c
         "event_date": (events_map[a.agent_event_id].event_date.isoformat() + "Z"
                        if a.agent_event_id in events_map and events_map[a.agent_event_id].event_date else None),
         "managed_by_goevent": _gere_par_goevent(a),   # invitations : réaffectation par GoEvent seulement
+        "locked": bool(a.locked_until and a.locked_until > maintenant),   # 5 PIN faux : bloqué 15 min
     } for a in agents]
 
 
@@ -526,6 +529,34 @@ def reassign_agent(request: Request, agent_id: int, data: AgentReassign, db: Ses
                        "Agent %d : événement %s -> %d" % (agent.id, ancien, cible.id))
     return {"id": agent.id, "event_id": cible.id, "event_name": cible.title,
             "message": "%s est affecté à « %s »." % (agent.full_name, cible.title)}
+
+
+@router.post("/organizer/agents/{agent_id}/reset-pin")
+@limiter.limit("20/hour", key_func=user_key)
+def reset_agent_pin(request: Request, agent_id: int, data: AgentPinReset, db: Session = Depends(get_db),
+                    current_user: User = Depends(get_current_organizer)):
+    """Nouveau PIN choisi par l'organisateur pour un agent de son équipe (PIN oublié, agent bloqué
+    après 5 essais, téléphone perdu ou prêté). Avant : supprimer puis recréer l'agent.
+    Débloque le compte et ferme toutes ses sessions : le scanner de l'agent se déconnecte, ses
+    entrées non synchronisées restent sur le téléphone et partent à la reconnexion."""
+    agent = _my_agents_query(db, current_user).filter(User.id == agent_id, User.is_active == True  # noqa: E712
+                                                      ).with_for_update().first()
+    if not agent:
+        raise HTTPException(404, "Agent introuvable")
+    ev_agent = db.query(Event).filter(Event.id == agent.agent_event_id).first()
+    if agent.org_name == "GoEvent" or (ev_agent is not None and ev_agent.visibility == "private"):
+        raise HTTPException(409, "Agent d'invitations géré par GoEvent : contactez GoEvent.")
+    if agent.pin_hash and verify_pin(data.pin_code, agent.pin_hash):
+        raise HTTPException(400, "Choisissez un PIN différent de l'actuel.")
+    etait_bloque = bool(agent.locked_until and agent.locked_until > datetime.utcnow())
+    agent.pin_hash = hash_pin(data.pin_code)
+    agent.failed_login_attempts = 0
+    agent.locked_until = None
+    db.commit()
+    revoke_all(db, agent.id, "agent_pin_reset")
+    log_security_event(db, "agent_pin_reset", request, current_user.id,
+                       "Agent %d : PIN réinitialisé par l'organisateur%s" % (agent.id, " (était bloqué)" if etait_bloque else ""))
+    return {"id": agent.id, "message": "Nouveau PIN enregistré pour %s : communiquez-le-lui de vive voix." % agent.full_name}
 
 
 @router.delete("/organizer/agents/{agent_id}")

@@ -585,6 +585,12 @@ bout en bout sans intervention, 1 retrait réussi, analyse des
   Plusieurs événements : sélecteur « Événement contrôlé » en haut du scanner.
 - **Agent pour un autre événement** : Équipe → icône événement sur la ligne
   de l'agent (même numéro, même PIN). Journal : `agent_reassigned`.
+- **Agent bloqué ou PIN oublié** : l'organisateur fait Équipe → icône
+  cadenas → nouveau PIN (badge « Bloqué » après 5 PIN faux). Le compte est
+  débloqué, le scanner de l'agent se déconnecte ; ses entrées non
+  synchronisées restent sur le téléphone et partent à la reconnexion.
+  Journal : `agent_pin_reset`. Agent d'invitations GoEvent : refusé (409),
+  géré par GoEvent.
 - **Billet d'un autre événement présenté** : refus « Billet d'un autre
   événement : … » (journal `scan_wrong_event`), le billet reste valable.
 

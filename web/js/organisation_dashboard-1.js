@@ -841,7 +841,7 @@
                    ${_btEscapeHtml((a.full_name || "?").charAt(0).toUpperCase())}
                </div>
                <div>
-                   <p class="font-bold text-gray-900 text-sm">${_btEscapeHtml(a.full_name)}</p>
+                   <p class="font-bold text-gray-900 text-sm">${_btEscapeHtml(a.full_name)}${a.locked ? ' <span title="5 PIN faux : bloqué 15 minutes. Donnez-lui un nouveau PIN pour le débloquer." class="ml-1 text-[10px] font-bold text-red-700 bg-red-50 px-2 py-0.5 rounded-full align-middle">Bloqué</span>' : ""}</p>
                    <p class="text-xs text-gray-500 flex items-center gap-1 mt-0.5"><span class="material-symbols-outlined text-[14px]">phone_iphone</span> ${_btEscapeHtml(a.phone_number)}</p>
                    <p class="text-[10px] font-bold text-primary mt-1 px-2 py-0.5 bg-primary/10 rounded-full inline-block truncate max-w-[150px] sm:max-w-[200px]">🎟️ ${_btEscapeHtml(a.event_name)}${a.event_date ? " · " + new Date(a.event_date).toLocaleDateString("fr-FR", { timeZone: "Africa/Bangui" }) : ""}</p>
                </div>
@@ -849,6 +849,9 @@
            <div class="flex items-center gap-1 shrink-0">
              ${a.managed_by_goevent ? "" : `<button data-on-click="ouvrirReaffectation(${Number(a.id) || 0})" title="Affecter à un autre événement" class="p-2 text-gray-500 hover:text-primary hover:bg-primary/10 rounded-xl transition-colors">
                <span class="material-symbols-outlined">event</span>
+             </button>
+             <button data-on-click="ouvrirNouveauPin(${Number(a.id) || 0})" title="Nouveau PIN" class="p-2 ${a.locked ? "text-red-600 bg-red-50" : "text-gray-500"} hover:text-primary hover:bg-primary/10 rounded-xl transition-colors">
+               <span class="material-symbols-outlined">lock_reset</span>
              </button>`}
              ${a.managed_by_goevent ? '<span title="Agent d’invitations géré par GoEvent" class="text-[10px] font-bold text-gray-500 bg-gray-100 px-2 py-1 rounded-full whitespace-nowrap">GoEvent</span>' : `<button data-on-click="deleteAgent(${Number(a.id) || 0})" title="Retirer l'agent" class="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors">
                <span class="material-symbols-outlined">delete</span>
@@ -960,6 +963,53 @@
    try {
      const r = await btApi.patch("/organizer/agents/" + agentId, { event_id: eventId });
      btToast(r.message || "Agent réaffecté.", "success");
+     document.querySelectorAll(".fixed.inset-0").forEach((m) => m.remove());
+     loadAgents();
+   } catch (e) {
+     btToast(e.message || "Erreur", "error");
+     btn.disabled = false;
+   }
+ }
+
+ // 6. Nouveau PIN d'un agent (PIN oublié, bloqué après 5 essais, téléphone perdu ou prêté)
+ function ouvrirNouveauPin(agentId) {
+   const a = (window._orgAgents || []).find((x) => x.id === agentId);
+   if (!a) return;
+   const champ = (id, label) => `
+       <label for="${id}" class="block text-sm font-bold text-gray-700 mb-2">${label}</label>
+       <input id="${id}" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password"
+         class="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 outline-none tracking-widest text-center mb-3" placeholder="••••••">`;
+   const modal = document.createElement("div");
+   modal.className = "fixed inset-0 bg-black/50 backdrop-blur-sm z-[60] flex items-center justify-center p-4";
+   modal.innerHTML = `
+     <div class="bg-white rounded-3xl max-w-md w-full p-6 relative shadow-2xl text-left">
+       <button data-on-click="closeClosest(this, '.fixed')" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600">
+         <span class="material-symbols-outlined">close</span>
+       </button>
+       <h3 class="text-xl font-black font-headline text-gray-900 mb-1">Nouveau PIN</h3>
+       <p class="text-sm text-gray-500 font-medium mb-5">${_btEscapeHtml(a.full_name)} · ${_btEscapeHtml(a.phone_number)}</p>
+       ${champ("pin-new", "Nouveau PIN (6 chiffres)")}
+       ${champ("pin-new2", "Confirmer le PIN")}
+       <p class="text-xs text-gray-500 mb-5">Le compte est débloqué et le scanner de l'agent se déconnecte : il se reconnecte avec ce PIN. Les entrées non synchronisées restent sur son téléphone.</p>
+       <button id="btn-new-pin" data-on-click="confirmerNouveauPin(${Number(agentId) || 0})" class="w-full py-4 rounded-xl font-bold bg-primary text-white active:scale-95 shadow-md flex items-center justify-center gap-2">
+         <span class="material-symbols-outlined text-[20px]">lock_reset</span> Enregistrer le PIN
+       </button>
+     </div>`;
+   document.body.appendChild(modal);
+   const f = document.getElementById("pin-new");
+   if (f) f.focus();
+ }
+
+ async function confirmerNouveauPin(agentId) {
+   const pin = (document.getElementById("pin-new").value || "").trim();
+   const pin2 = (document.getElementById("pin-new2").value || "").trim();
+   if (!/^\d{6}$/.test(pin)) { btToast("Le PIN doit contenir exactement 6 chiffres.", "error"); return; }
+   if (pin !== pin2) { btToast("Les deux PIN ne correspondent pas.", "error"); return; }
+   const btn = document.getElementById("btn-new-pin");
+   btn.disabled = true;
+   try {
+     const r = await btApi.post("/organizer/agents/" + agentId + "/reset-pin", { pin_code: pin });
+     btToast(r.message || "Nouveau PIN enregistré.", "success");
      document.querySelectorAll(".fixed.inset-0").forEach((m) => m.remove());
      loadAgents();
    } catch (e) {
@@ -3057,6 +3107,7 @@ window.BT_ACTIONS_LAZY = Object.assign(window.BT_ACTIONS_LAZY || {}, {
   soumettreEdition: () => soumettreEdition, basculerVentes: () => basculerVentes,
   ouvrirModalAvance: () => ouvrirModalAvance, confirmerAvance: () => confirmerAvance,
   ouvrirReaffectation: () => ouvrirReaffectation, confirmerReaffectation: () => confirmerReaffectation,
+  ouvrirNouveauPin: () => ouvrirNouveauPin, confirmerNouveauPin: () => confirmerNouveauPin,
   ouvrirInvitations: () => ouvrirInvitations, creerInvitations: () => creerInvitations,
   partagerInvitation: () => partagerInvitation, retirerInvitation: () => retirerInvitation,
   closeShareModal: () => closeShareModal, confirmerPaiement: () => confirmerPaiement,

@@ -78,6 +78,24 @@ class PinChange(BaseModel):
         return v
 
 
+def _pin_agent(v):
+    if not re.match(r"^\d{6}$", v or ""):
+        raise ValueError("Le code PIN doit contenir exactement 6 chiffres")
+    from core.sales import is_trivial_pin
+    if is_trivial_pin(v):
+        raise ValueError("PIN trop simple (ex. 000000, 123456) : choisissez-en un autre")
+    return v
+
+
+class AgentPinReset(BaseModel):
+    """Nouveau PIN d'un agent choisi par l'organisateur (agent bloqué ou PIN oublié)."""
+    pin_code: str
+
+    @validator("pin_code")
+    def pin_valide(cls, v):
+        return _pin_agent(v)
+
+
 class AgentCreate(BaseModel):
     full_name: str = Field(..., max_length=60)
     phone_number: str
@@ -106,9 +124,4 @@ class AgentCreate(BaseModel):
 
     @validator("pin_code")
     def pin_must_be_6_digits(cls, v):
-        if not re.match(r"^\d{6}$", v):
-            raise ValueError("Le code PIN doit contenir exactement 6 chiffres")
-        from core.sales import is_trivial_pin
-        if is_trivial_pin(v):
-            raise ValueError("PIN trop simple (ex. 000000, 123456) : choisissez-en un autre")
-        return v
+        return _pin_agent(v)
